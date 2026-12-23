@@ -1,4 +1,5 @@
 import { friendlyError } from "./ai";
+import { logger } from "./log";
 
 // Maps thrown errors to a user-safe JSON response.
 export function route<A extends unknown[]>(handler: (...args: A) => Promise<Response>, fallback?: string) {
@@ -6,7 +7,7 @@ export function route<A extends unknown[]>(handler: (...args: A) => Promise<Resp
     try {
       return await handler(...args);
     } catch (err) {
-      console.error("[roleflow]", err);
+      logger.error({ err: err instanceof Error ? { message: err.message, stack: err.stack } : String(err) }, "request failed");
       return Response.json({ error: friendlyError(err, fallback) }, { status: 500 });
     }
   };

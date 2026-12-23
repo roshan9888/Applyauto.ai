@@ -79,17 +79,21 @@ The full design, with data flows, state machine, guardrails, data model and API,
 
 ## Quick start
 
-Requirements: **Node.js 20.9+**, **Google Chrome** (or Edge, via `BROWSER_CHANNEL=msedge`), and an **OpenAI API key**.
+Requirements: **Node.js 20.9+**, **Docker** (for PostgreSQL and Redis), **Google Chrome** (or Edge, via `BROWSER_CHANNEL=msedge`), and an **OpenAI API key**.
 
 ```bash
 git clone <this-repository-url>
 cd applypilot-ai
+docker compose up -d postgres redis   # local Postgres + Redis, loopback-only
 npm install
-cp .env.example .env.local      # then set OPENAI_API_KEY
+cp .env.example .env.local            # then set OPENAI_API_KEY
+npx prisma migrate deploy
 npm run dev
 ```
 
 Open **http://127.0.0.1:3000**. The landing page is at `/` and the workspace at `/app`.
+Full local setup, the optional background worker, and troubleshooting:
+**[docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md)**.
 
 1. **Upload your resume**, then open **Application details** and fill in your location, work authorization, notice period and salary expectations, so the agent rarely has to stop and ask.
 2. **Add jobs**: paste up to 10 job links (Greenhouse, Lever, Ashby or a generic page), or import a CSV — review the parsed rows before confirming.
@@ -109,7 +113,11 @@ All settings are environment variables in `.env.local`:
 | `HEADLESS` | `false` | Hide the agent's browser. You then can't sign in or solve CAPTCHAs. |
 | `AGENT_MAX_STEPS` | `40` | Model steps per application. |
 | `AGENT_MAX_RUN_TOKENS` | `150000` | Input-token budget per application; the run stops and leaves the tab open. |
-| `ROLEFLOW_DATA_DIR` | `./data` | Where resumes, runs and the agent's browser profile are stored. |
+| `ROLEFLOW_DATA_DIR` | `./data` | Where resumes and the agent's browser profile are stored. |
+| `DATABASE_URL` | — | **Required.** PostgreSQL connection string — see `docker-compose.yml`'s defaults. |
+| `REDIS_URL` | — | **Required.** Redis connection string for the background queues — see `docker-compose.yml`'s defaults. |
+| `APP_OWNER_SUBJECT` | `local-candidate` | Identifies the one bootstrapped local user; schema-ready for real auth later. |
+| `LIVE_SUBMISSION_ENABLED` | `false` | Second, independent kill switch in front of the approval gate — leave this `false` until the verified-receipt dispatch model exists (Phase 5/6). |
 
 **Cost:** each agent step is about 3–6k input tokens. On live Greenhouse, Lever and Ashby forms a full application took 8–13k input tokens. Every run shows its token usage.
 
@@ -123,13 +131,18 @@ All settings are environment variables in `.env.local`:
 ## Development
 
 ```bash
+docker compose up -d postgres redis   # required for npm run dev and npm test
 npm run dev          # http://127.0.0.1:3000
 npm run check        # lint + typecheck + tests
 npm run build        # production build
-npm test             # agent form-engine tests (no API key needed)
+npm test             # 54 Playwright tests (no API key needed)
 ```
 
-The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, and the approval gate — all with no live network calls and no OpenAI key required.
+`GET /api/health` is a plain liveness check; `GET /api/ready` reports database/Redis
+connectivity, queue depth, worker health, retry counts and recent workflow
+transitions (`503` if the database or Redis is unreachable).
+
+The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, the approval gate, PostgreSQL CRUD/foreign-key integrity, the workflow state machine (including crash recovery), BullMQ queue mechanics (retry, dead-letter, cancellation), Postgres/Redis outage resilience, and JSON→Postgres migration idempotency — all against an isolated test database and Redis logical DB, with no live network calls and no OpenAI key required.
 
 CI (`.github/workflows/`) runs on every push and pull request to `main`:
 
@@ -140,14 +153,21 @@ CI (`.github/workflows/`) runs on every push and pull request to `main`:
 - CodeQL
 
 ```
-app/            workspace UI and API route handlers
+app/            workspace UI and API route handlers (incl. /api/health, /api/ready)
 lib/jobs        ATS adapters, manual URL/CSV ingestion, match analysis
 lib/resume      parsing, tailoring, PDF rendering
 lib/agent       browser agent: page snapshot, actions, runner
+lib/workflow    typed, database-backed application state machine
+lib/queue       Redis/BullMQ background queues, transactional outbox, worker
+lib/repo        transactional repository layer (import acceptance, profile versioning)
+prisma/         schema, migrations, seed
+scripts/        JSON→Postgres migration script
 public/landing  landing page
-tests/          form-engine, import-ledger and approval-gate tests
+tests/          form-engine, import-ledger, approval-gate, database, workflow, queue,
+                resilience and migration tests
 video/          Remotion source of the demo video (out of scope, see CLAUDE.md)
-docs/           review packet, architecture, screenshots, media, SBOM/audit snapshots
+docs/           review packet, architecture, screenshots, media, SBOM/audit snapshots,
+                phase reports, local-development and database-migration guides
 ```
 
 ## Contributing

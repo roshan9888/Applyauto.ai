@@ -51,6 +51,9 @@ async function greenhouse(board: string, id: string): Promise<Job> {
   return {
     id: `gh-${board}-${id}`,
     source: "greenhouse",
+    provider: "greenhouse",
+    tenant: board,
+    externalId: id,
     title: j.title,
     company: j.company_name || titleCase(board),
     location: j.location?.name || "",
@@ -69,6 +72,9 @@ async function lever(company: string, id: string, eu: boolean): Promise<Job> {
   return {
     id: `lv-${company}-${id}`,
     source: "lever",
+    provider: "lever",
+    tenant: company,
+    externalId: id,
     title: j.text,
     company: titleCase(company),
     location: j.categories?.location || "",
@@ -88,6 +94,9 @@ async function ashby(org: string, id: string): Promise<Job> {
   return {
     id: `ab-${org}-${id}`,
     source: "ashby",
+    provider: "ashby",
+    tenant: org,
+    externalId: id,
     title: j.title,
     company: titleCase(org),
     location: [j.location, j.isRemote ? "Remote" : ""].filter(Boolean).join(" · "),
@@ -147,8 +156,9 @@ export async function importJobFromUrl(rawUrl: string): Promise<Job> {
   if (ats) return ats;
 
   // Equivalent links (tracking params, trailing slash) share one posting identity.
-  const id = `web-${createHash("sha1").update(normalizeJobUrl(url.toString())).digest("hex").slice(0, 12)}`;
-  const base: Job = { id, source: "web", title: "", company: url.hostname.replace(/^www\./, ""), location: "", url: url.toString(), applyUrl: url.toString(), fetchedAt: now() };
+  const hash = createHash("sha1").update(normalizeJobUrl(url.toString())).digest("hex").slice(0, 12);
+  const id = `web-${hash}`;
+  const base: Job = { id, source: "web", provider: "web", externalId: hash, title: "", company: url.hostname.replace(/^www\./, ""), location: "", url: url.toString(), applyUrl: url.toString(), fetchedAt: now() };
   let html = "";
   try {
     html = await fetchPublicText(url.toString());

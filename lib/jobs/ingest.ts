@@ -1,6 +1,7 @@
-import { randomUUID } from "crypto";
 import { UserFacingError } from "../ai";
-import { appendImportRows, getJobs, listImportRows, saveJobs } from "../store";
+import { getCurrentOwnerId } from "../owner";
+import { acceptImportedJob, DuplicateJobError, newRequestId, recordRejectedOrDuplicateRow } from "../repo/applications";
+import { getJob, listImportRows } from "../store";
 import type { ImportDecision, ImportRow, ImportSource, Job } from "../types";
 import { importJobFromUrl } from "./ats";
 import { JobUrlError, normalizeJobUrl } from "./url";
@@ -25,75 +26,79 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return results;
 }
 
-async function processRow(
+/**
+ * Processes exactly one row. Exported so the job_ingestion background queue
+ * (lib/queue/handlers.ts) can reuse the identical, already-tested logic
+ * instead of a second copy — the UI's synchronous import and the async
+ * queue path are the same code, just called from different places.
+ */
+export async function processImportRow(
   row: ImportRowInput,
   requestId: string,
-  existing: Record<string, Job>,
-  seen: Map<string, string>,
+  ownerId: string,
+  seenInBatch: Map<string, string>,
 ): Promise<ImportRowResult> {
-  const base = {
-    id: randomUUID(),
-    requestId,
-    rowNo: row.rowNo,
-    source: row.source,
-    originalUrl: row.rawUrl,
-    createdAt: new Date().toISOString(),
-  };
-  const reject = (reason: string): ImportRowResult => ({ ...base, decision: "rejected" as ImportDecision, reason });
+  const common = { requestId, rowNo: row.rowNo, source: row.source, originalUrl: row.rawUrl };
 
   let normalized: string;
   try {
     normalized = normalizeJobUrl(row.rawUrl);
   } catch (err) {
-    return reject(err instanceof JobUrlError ? err.message : "That doesn't look like a valid URL.");
+    const reason = err instanceof JobUrlError ? err.message : "That doesn't look like a valid URL.";
+    const saved = await recordRejectedOrDuplicateRow({ ...common, ownerId, decision: "rejected", reason });
+    return { ...common, id: saved.id, decision: "rejected", reason, createdAt: saved.createdAt.toISOString() };
   }
-  if (seen.has(normalized)) {
-    return { ...base, decision: "duplicate", reason: "Already in this import.", jobId: seen.get(normalized) };
+
+  // Cheap same-batch early-exit. The database's unique posting constraint
+  // (see lib/repo/applications.ts's acceptImportedJob) is what actually
+  // guarantees no duplicate import race across concurrent requests or
+  // processes — this is just a nicer message for the common same-batch case.
+  if (seenInBatch.has(normalized)) {
+    const jobId = seenInBatch.get(normalized)!;
+    const reason = "Already in this import.";
+    const saved = await recordRejectedOrDuplicateRow({ ...common, ownerId, decision: "duplicate", reason, jobId });
+    return { ...common, id: saved.id, decision: "duplicate", reason, jobId, createdAt: saved.createdAt.toISOString() };
   }
 
   let job: Job;
   try {
     job = await importJobFromUrl(row.rawUrl);
   } catch (err) {
-    return reject(err instanceof UserFacingError ? err.message : "Couldn't load that link.");
+    const reason = err instanceof UserFacingError ? err.message : "Couldn't load that link.";
+    const saved = await recordRejectedOrDuplicateRow({ ...common, ownerId, decision: "rejected", reason });
+    return { ...common, id: saved.id, decision: "rejected", reason, createdAt: saved.createdAt.toISOString() };
   }
+  seenInBatch.set(normalized, job.id);
 
-  // Check-and-reserve with no `await` in between, so two rows in the same batch that
-  // resolve to the same posting can't both think they're first.
-  if (existing[job.id]) {
-    seen.set(normalized, job.id);
-    return { ...base, decision: "duplicate", reason: "You already imported this posting.", jobId: job.id, job: existing[job.id] };
+  try {
+    const accepted = await acceptImportedJob({ ownerId, ...common, job });
+    return { ...common, id: accepted.importRowId, decision: "accepted", jobId: accepted.job.id, job: accepted.job, createdAt: new Date().toISOString() };
+  } catch (err) {
+    if (err instanceof DuplicateJobError) {
+      const reason = "You already imported this posting.";
+      const existing = await getJob(job.id);
+      const saved = await recordRejectedOrDuplicateRow({ ...common, ownerId, decision: "duplicate", reason, jobId: job.id });
+      return { ...common, id: saved.id, decision: "duplicate", reason, jobId: job.id, job: existing, createdAt: saved.createdAt.toISOString() };
+    }
+    throw err;
   }
-  existing[job.id] = job;
-  seen.set(normalized, job.id);
-
-  const [saved] = await saveJobs([job]);
-  existing[job.id] = saved;
-  return { ...base, decision: "accepted", jobId: saved.id, job: saved };
 }
 
 async function runImport(rows: ImportRowInput[]): Promise<ImportRowResult[]> {
-  const requestId = randomUUID();
-  const existing = await getJobs();
+  const ownerId = await getCurrentOwnerId();
+  const requestId = newRequestId();
   const seen = new Map<string, string>();
-  const results = await mapLimit(rows, CONCURRENCY, (row) => processRow(row, requestId, existing, seen));
-  await appendImportRows(results.map(({ job: _job, ...r }) => r));
-  return results;
+  return mapLimit(rows, CONCURRENCY, (row) => processImportRow(row, requestId, ownerId, seen));
 }
 
-// Serializes whole batches: the only guard this single-process, file-backed store has
-// against two concurrent imports both deciding the same posting is new. Real atomicity
-// across processes is deferred to the Postgres migration (see docs/DATABASE_DESIGN.md).
-let importLock: Promise<unknown> = Promise.resolve();
+// A request-scoped id is enough to group one import's rows together; no
+// cross-request serialization is needed anymore — see acceptImportedJob's
+// doc comment for why the database itself now enforces the no-duplicate-
+// posting guarantee that an in-process lock used to approximate.
 export async function importJobRows(rows: ImportRowInput[]): Promise<ImportRowResult[]> {
   if (!rows.length) throw new UserFacingError("Add at least one job link.");
   if (rows.length > MAX_ROWS) throw new UserFacingError(`Import up to ${MAX_ROWS} links at a time.`);
-  const task = importLock.then(() => runImport(rows));
-  importLock = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  return task;
+  return runImport(rows);
 }
 
 export const listImportHistory = listImportRows;

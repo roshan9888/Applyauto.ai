@@ -21,6 +21,33 @@ jobs:
       fail-fast: false
       matrix:
         node: [22, 24]
+    # Phase 3: tests/global-setup.ts provisions its own isolated database and
+    # Redis logical DB on a running Postgres/Redis — these service containers
+    # publish on the same non-default ports docs/LOCAL_DEVELOPMENT.md uses
+    # locally, so no env override is needed here.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: applypilot
+          POSTGRES_PASSWORD: applypilot
+          POSTGRES_DB: applypilot
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U applypilot -d applypilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

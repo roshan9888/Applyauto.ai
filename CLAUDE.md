@@ -18,8 +18,8 @@ or auto-submit bot.** See `docs/` for the full review packet:
 - `docs/DATABASE_DESIGN.md` — proposed Postgres/Prisma schema and state machine
 - `docs/SECURITY.md` — findings S1–S5 + dependency audit
 - `docs/TESTING_STRATEGY.md` — required test gates T1–T9
-- `docs/IMPLEMENTATION_PLAN.md` — proposed 8-week sequence (Week 1 and Week 2 complete;
-  see `docs/PHASE_2_REPORT.md`)
+- `docs/IMPLEMENTATION_PLAN.md` — proposed 8-week sequence (Weeks 1–3 complete; see
+  `docs/PHASE_2_REPORT.md` and `docs/PHASE_3_REPORT.md`)
 
 ## Mandatory rules (non-negotiable, not configurable)
 
@@ -46,6 +46,15 @@ way a job enters the system is through the manual import ingestion service
 (`lib/jobs/ingest.ts`), and every submission still requires a fresh, in-run approval
 from `lib/agent/runner.ts`.
 
+**As of Phase 3 (2026-12-23), persistence moved from JSON files to PostgreSQL**
+(see "Phase 3 — production backend infrastructure" below). Every Phase 2 safety
+control above is unchanged and still enforced by its original tests. A second,
+independent kill switch now also holds back the actual final submit click
+regardless of approval: `config.liveSubmissionEnabled()` (env
+`LIVE_SUBMISSION_ENABLED`, default `false`), checked in `lib/agent/runner.ts`
+strictly after the approval gate, pending the verified-receipt dispatch model
+(Phase 5/6 scope).
+
 ## Repo layout
 
 ```
@@ -54,27 +63,40 @@ app/
   app/             workspace UI (React client), polls the API
 lib/
   ai.ts            OpenAI client + structured() helper (no web-search tool — see below)
-  config.ts        env-driven settings (model, data dir, browser channel, caps)
-  store.ts         JSON-file persistence, per-file write queues (no DB yet); import_rows ledger
+  config.ts        env-driven settings (model, data dir, browser channel, caps, live-submission flag)
+  db.ts            runtime PrismaClient (@prisma/adapter-pg driver adapter)
+  owner.ts         getCurrentOwnerId() — single bootstrapped local user, schema-ready for real auth
+  log.ts           redacted structured pino logger
+  health.ts        readiness checks (DB/Redis connectivity, queue depth, worker health)
+  store.ts         Postgres-backed persistence (same function names/signatures as Phase 1/2)
   url-safety.ts    public-address guard (blocks private/loopback/metadata targets)
   request-guard.ts localhost + same-origin check used by proxy.ts
+  repo/            applications.ts (acceptImportedJob, crash recovery), profile.ts (versioning/facts)
+  workflow/        engine.ts — typed DB-backed state machine, optimistic concurrency, audit trail
+  queue/           connection.ts, queues.ts, outbox.ts, handlers.ts, worker.ts, cancel.ts (BullMQ)
   jobs/            ats.ts (Greenhouse/Lever/Ashby + generic-page extraction), ingest.ts
                    (manual import orchestration + dedup + ledger), url.ts (normalize/validate),
                    csv.ts (CSV preview parser), match.ts, details.ts, http.ts
   resume/          parse.ts (mammoth/unpdf), tailor.ts, render.ts, service.ts, schema.ts
   agent/           browser.ts, snapshot.ts, actions.ts, prompts.ts, runner.ts
-public/landing/    static marketing page (not yet updated for Phase 2 — see
+prisma/            schema.prisma, migrations/, prisma.config.ts, seed.ts
+scripts/           migrate-json-to-postgres.ts — one-time JSON→Postgres migration
+public/landing/    static marketing page (not yet updated for Phase 2/3 — see
                    docs/PHASE_2_REPORT.md's follow-ups)
-tests/             Playwright tests: form-filling engine, url-safety, manual import, approval gate
+tests/             Playwright tests: form-filling engine, url-safety, manual import, approval gate,
+                   database, workflow, queue, resilience, migration
 video/             separate Remotion project (demo video), own package.json/lockfile — not
                    part of the main app's dependency graph or CI; out of scope for this audit
-docs/              the six review documents, SBOM/audit snapshots, and docs/PHASE_2_REPORT.md
+docs/              the six review documents, SBOM/audit snapshots, docs/PHASE_2_REPORT.md,
+                   docs/PHASE_3_REPORT.md, docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
+docker-compose.yml, Dockerfile.worker   PostgreSQL, Redis and an opt-in worker container
 ```
 
 Route handlers: `applications/*` (start/poll/reply to a browser-agent run, approval-gated),
 `jobs/import` (batch manual URL ingestion), `jobs/import/preview` (CSV preview, no network),
 `jobs/[id]`, `jobs/[id]/match`, `jobs/[id]/tailor`, `profile/*`, `resume/*`,
-`browser` (screenshot/status). There is no `autopilot` or `jobs/search` route — removed.
+`browser` (screenshot/status), `health` (liveness), `ready` (readiness). There is no
+`autopilot` or `jobs/search` route — removed.
 
 ## Phase 2 — scope violations resolved (2026-12-23)
 
@@ -124,6 +146,56 @@ Things that are **already reasonably solid** and should be reused, not rewritten
 - The demographic-question block (`demographicBlock` in `actions.ts`) — enforces
   "decline to self-identify" in code, not just a prompt.
 
+## Phase 3 — production backend infrastructure (2026-12-23)
+
+Persistence moved from JSON files under `data/` to PostgreSQL (Prisma 7, a
+`@prisma/adapter-pg` driver adapter), with Redis/BullMQ background processing
+behind a transactional outbox, a typed DB-backed workflow state machine, and
+Docker Compose for local infrastructure. Full detail in `docs/PHASE_3_REPORT.md`;
+setup in `docs/LOCAL_DEVELOPMENT.md`; the JSON→Postgres migration path in
+`docs/DATABASE_MIGRATION.md`.
+
+- **`lib/store.ts`'s public API is unchanged** — every exported function keeps
+  its Phase 1/2 name and signature, now backed by Prisma. No route handler or
+  UI code needed to change.
+- **The cross-process duplicate-import race is now a real database guarantee**
+  (`lib/repo/applications.ts`'s `acceptImportedJob`, one transaction, catches
+  the Postgres unique-constraint violation), replacing Phase 2's in-process
+  `importLock`, which `docs/PHASE_2_REPORT.md` explicitly flagged as
+  insufficient for this.
+- **`Job.id` is still the deterministic Phase 1/2 string id**, not a
+  surrogate UUID — a known, documented, tested limitation
+  (`tests/database.spec.ts`): two different owners cannot both hold a `Job`
+  row for the identical external posting today. Out of scope for this app's
+  single-local-candidate target; would need a surrogate-key migration for
+  real multi-tenancy.
+- **A typed, DB-backed workflow state machine** (`lib/workflow/engine.ts`)
+  now tracks every application through 14 states with optimistic concurrency
+  and an append-only audit trail, and recovers from a worker crash or app
+  restart (`recoverIfOrphaned` — an orphaned active state becomes `FAILED`;
+  an orphaned `SUBMITTING` becomes `UNKNOWN`, never silently replayed).
+- **`CandidateProfile` is the live, editable master profile** (unchanged
+  behavior, same shape as the old JSON `Profile`); `ProfileVersion` + `Fact`
+  are immutable, evidenced snapshots taken from it on demand
+  (`lib/repo/profile.ts`). Not yet wired into matching/tailoring — that's
+  Phase 4.
+- **No automatic retry of application submissions.** BullMQ's retry/backoff/
+  dead-letter machinery applies only to the 4 background queues (ingestion,
+  extraction, resume parsing, document preparation) — there is no queue or
+  retry policy for the browser agent's submission step, which remains a
+  foreground, approval-gated, one-shot run exactly as in Phase 2.
+- **A second, independent kill switch holds back live submission regardless
+  of approval**: `config.liveSubmissionEnabled()` (env
+  `LIVE_SUBMISSION_ENABLED`, default `false`), checked in both of
+  `lib/agent/runner.ts`'s final-click paths, strictly after the existing
+  approval mechanics. Do not flip this on, and do not make it default `true`,
+  until the verified-receipt dispatch model (Phase 5/6) exists.
+- `npm audit --json` reports 4 high-severity findings, all confirmed
+  unreachable (solely inside the `prisma` devDependency CLI tool's own
+  transitive tree — `effect`/`mysql2`, both fixed only by a Prisma 8 major
+  bump that breaks this app's self-hosted migration workflow; see
+  `docs/PHASE_3_REPORT.md` §5–6 and the Phase 3 dependency note below).
+
 ## Dependency / security status (Phase 2, 2026-12-23)
 
 - Node `v24.17.0`, npm `12.0.1` — satisfies the `engines.node >=20.9.0` constraint.
@@ -163,6 +235,21 @@ Re-run `npm audit --json` before any release decision — this snapshot is dated
 2026-12-23 and will drift. Regenerate the SBOM (`npm sbom --sbom-format cyclonedx`) at the
 same time; `docs/sbom/` holds dated snapshots, not a continuously-updated file.
 
+### Phase 3 dependency note (2026-12-23)
+
+`prisma`/`@prisma/client` are deliberately pinned to `^7`, not the current major
+(`8`) — Prisma 8's CLI is restructured around Prisma Platform/cloud Postgres
+deployment and drops the classic `migrate dev`/`validate`/`generate` workflow
+this app's self-hosted, Docker-Compose-Postgres architecture needs. This is the
+direct cause of `npm audit --json` now reporting 4 high-severity findings
+(`effect` via `@prisma/config`, `mysql2`, and `prisma`/`@prisma/config` wrapping
+both) — confirmed via `npm explain` to be reachable only through the `prisma`
+devDependency CLI tool itself, never imported by `app/`/`lib/`; `fixAvailable`
+for all 4 is the Prisma 8 major bump. Accepted and documented
+(`docs/PHASE_3_REPORT.md` §5–6), not silently ignored. Re-check this the next
+time Prisma ships a 7.x release addressing either advisory, or if Prisma 8
+regains a compatible self-hosted workflow.
+
 ## Commands
 
 ```
@@ -170,22 +257,34 @@ npm run dev        # next dev -H 127.0.0.1 (loopback only)
 npm run lint        # eslint .
 npm run typecheck   # next typegen && tsc --noEmit
 npm run build       # next build
-npm test            # playwright test (fixture-based, no live network, no app server needed)
+npm test            # playwright test (needs Postgres+Redis running — see below)
 npm run check       # lint && typecheck && test
 npm audit --json    # dependency scan — re-run before any release decision
 npm sbom --sbom-format cyclonedx   # regenerate the SBOM
+
+docker compose up -d postgres redis          # local Postgres (127.0.0.1:5433) + Redis (127.0.0.1:6380)
+docker compose --profile workers up -d worker  # optional: the background-queue worker container
+npx prisma migrate deploy                    # apply migrations to DATABASE_URL
+npx prisma studio                             # inspect the database
+npx tsx lib/queue/worker.ts                   # run the worker directly (no Docker)
+npx tsx scripts/migrate-json-to-postgres.ts --dry-run   # preview a JSON→Postgres migration
 ```
 
-All four (lint, typecheck, build, test) pass clean on this checkout as of Phase 2, including
-the new import-ledger and approval-gate tests. `npx playwright install chromium` is required
-once before `npm test` works locally. Tests use a fresh temp directory for
-`ROLEFLOW_DATA_DIR` (`tests/global-setup.ts`) and mock `global.fetch` for ATS calls —
-never the real `data/` directory and never a real job site.
+All of lint/typecheck/build/test pass clean on this checkout as of Phase 3 (54/54
+tests), including the new database/workflow/queue/resilience/migration tests.
+`npx playwright install chromium` is required once before `npm test` works locally.
+**Tests now require `docker compose up -d postgres redis` to already be running** —
+`tests/global-setup.ts` creates its own isolated `applypilot_test` database and
+Redis logical DB on that running Postgres/Redis, never the real dev database or
+`data/` directory, and mocks `global.fetch` for ATS calls. Full setup walkthrough:
+`docs/LOCAL_DEVELOPMENT.md`.
 
 ## Environment
 
 Copy `.env.example` to `.env.local`. `OPENAI_API_KEY` is required for anything that
-touches resume parsing, matching, tailoring, or the browser agent. Never commit
+touches resume parsing, matching, tailoring, or the browser agent. `DATABASE_URL`
+and `REDIS_URL` are required as of Phase 3 — the app no longer runs without a
+reachable Postgres and Redis (see `docs/LOCAL_DEVELOPMENT.md`). Never commit
 `.env.local`; never print its contents in logs, commit messages, or chat.
 
 ## Working rules for Claude in this repo
@@ -205,3 +304,26 @@ touches resume parsing, matching, tailoring, or the browser agent. Never commit
 - Keep `data/` and `.env.local` out of git (already gitignored — don't change that).
 - Any `git push`, PR, or other publish action needs the user's explicit go-ahead
   for that specific action, every time.
+- Do not flip `LIVE_SUBMISSION_ENABLED` to `true`, make it default `true`, or remove
+  the check in `runner.ts`, until the verified-receipt dispatch model
+  (`docs/DATABASE_DESIGN.md`'s transition rules 4–6, Phase 5/6) exists.
+- Do not add automatic retry, backoff or a queue for the submission step itself —
+  that machinery exists only for the 4 background queues (ingestion, extraction,
+  resume parsing, document preparation), never for a submit click.
+- A script that imports `lib/db.ts` (directly or transitively) and also calls
+  `loadEnvConfig` itself must load that import dynamically, after the
+  `loadEnvConfig()` call — see `docs/LOCAL_DEVELOPMENT.md`'s troubleshooting note.
+  A static top-level import can be hoisted ahead of `loadEnvConfig()` and will
+  throw "DATABASE_URL is not set" even though the file looks correctly ordered.
+- `lib/db.ts`'s `prisma` and `lib/queue/connection.ts`'s `redisConnection` are
+  lazy `Proxy` exports on purpose, caching the real client/connection
+  unconditionally on `globalThis` (not gated by `NODE_ENV`). Do not change
+  either back to an eager module-scope instance: `next build` imports every
+  route module (even fully dynamic ones) to collect its route-segment
+  config, and an eager client that reads `DATABASE_URL`/`REDIS_URL` at import
+  time breaks the build whenever those aren't set in the build environment —
+  this actually happened mid-Phase-3 and is documented in
+  `docs/PHASE_3_REPORT.md` §3. If you add another module that constructs a
+  database/Redis/external-service client at module scope, use the same lazy,
+  unconditionally-cached pattern, and verify it by running `npm run build`
+  with the relevant env var unset, not just by reading the code.

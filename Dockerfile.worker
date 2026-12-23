@@ -1,0 +1,18 @@
+# ApplyPilot AI — background worker image (Phase 3).
+# Runs lib/queue/worker.ts directly with tsx; no live submission capability
+# lives in this image (dispatch stays disabled in Phase 3, see runner.ts).
+
+FROM node:24-alpine AS base
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+
+COPY prisma ./prisma
+RUN npx prisma generate
+
+COPY tsconfig.json ./
+COPY lib ./lib
+
+ENV NODE_ENV=production
+CMD ["npx", "tsx", "lib/queue/worker.ts"]

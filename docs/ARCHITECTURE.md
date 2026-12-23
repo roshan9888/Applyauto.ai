@@ -57,3 +57,32 @@ The dispatch worker claims an approved attempt directly from PostgreSQL. It veri
 
 Start with Next.js route handlers, Prisma, Playwright and the existing OpenAI integration behind a typed interface. Add Claude after the same evaluation passes. Defer Fastify, vector storage and orchestration frameworks until measured needs justify extra services. See [storage](DATABASE_DESIGN.md) and [security](SECURITY.md).
 
+## Implementation status (Phase 3, 2026-12-23)
+
+The proposed runtime above is implemented: Next.js route handlers write to
+PostgreSQL (via Prisma 7, `lib/db.ts`), a transactional outbox
+(`lib/queue/outbox.ts`) relays committed work into BullMQ (`lib/queue/queues.ts`),
+and an independent worker process (`lib/queue/worker.ts`, also packaged as a
+Docker Compose service) consumes it. No web-search or job-discovery tool exists
+anywhere in the codebase — unchanged from Phase 2.
+
+Two deliberate differences from this sketch, both explained in full in
+`docs/PHASE_3_REPORT.md` and `docs/DATABASE_DESIGN.md`'s "Implementation
+status" section:
+- The "isolated form inspector" / "restricted network gateway" / single-use
+  dispatch worker in the diagram above is **Phase 5/6 scope, not yet built**.
+  Phase 3 instead keeps the existing Phase 2 approval-gated browser agent
+  (`lib/agent/runner.ts`) as the only path to a submit click, and adds a
+  second, independent kill switch (`LIVE_SUBMISSION_ENABLED`, default
+  `false`) in front of it — so live submission stays disabled regardless of
+  approval until that verified-receipt model exists.
+- The proposed `work_items` table (stage/lease/retry) is implemented instead
+  as `BackgroundTask` + BullMQ's own retry/backoff/dead-letter machinery,
+  which was explicitly requested by Phase 3's instructions and subsumes the
+  proposed design.
+
+The API contracts table below remains the Phase 5/6 target shape; Phase 3's
+actual route handlers (`applications/*`, `jobs/import*`, `profile/*`,
+`resume/*`, `health`, `ready`) are the Phase 1/2 surface, unchanged, now
+backed by the database above instead of JSON files.
+

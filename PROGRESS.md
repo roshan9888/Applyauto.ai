@@ -139,7 +139,66 @@ Date: 2026-12-23.
       marketing page update, demo video reshoot — all flagged as follow-ups in
       `README.md`/`docs/PHASE_2_REPORT.md`.
 
-## Week 3 — PostgreSQL migrations, outbox, preparation leases, profile intake — not started
+## Week 3 — PostgreSQL migrations, outbox, preparation leases, profile intake — **complete (Phase 3)**
+
+Plan text: *"Migrate state to PostgreSQL with migrations. Add the transactional
+outbox and preparation leases. Build structured candidate profile intake with
+versioning and evidence."*
+Exit evidence required: *"Schema, migrations, outbox design, profile intake
+flow, test results, remaining risks."*
+See `docs/PHASE_3_REPORT.md` for the full writeup.
+
+Date: 2026-12-23.
+
+- [x] PostgreSQL + Prisma 7 (a `@prisma/adapter-pg` driver adapter, Prisma 8's
+      CLI is incompatible with this app's self-hosted migration workflow —
+      see `CLAUDE.md`'s Phase 3 dependency note): 25 models, 10 enums, 4
+      migrations, `lib/store.ts`'s public API unchanged.
+- [x] Repository/service layers: `lib/repo/applications.ts` (`acceptImportedJob`
+      — one transaction replaces Phase 2's in-process `importLock` with a real
+      database unique-constraint guarantee; `recoverIfOrphaned` crash
+      recovery), `lib/repo/profile.ts` (versioning/evidence snapshots).
+- [x] Transactional outbox + Redis/BullMQ: 4 queues (job ingestion, job
+      extraction, resume parsing, document preparation), idempotent workers,
+      exponential backoff, dead-lettering, cooperative cancellation, progress
+      tracking, graceful shutdown. No automatic retry of the submission step
+      itself — only these 4 background queues.
+- [x] Typed, DB-backed workflow state machine (`lib/workflow/engine.ts`): 14
+      states, validated transitions, optimistic concurrency, append-only audit
+      trail, crash recovery (`recoverIfOrphaned`: orphaned active states →
+      `FAILED`; orphaned `SUBMITTING` → `UNKNOWN`, never silently replayed).
+- [x] Structured candidate profile: `CandidateProfile` (live, editable — same
+      shape as the old JSON `Profile`) + `ProfileVersion`/`Fact` (immutable,
+      evidenced snapshots via `createProfileVersionSnapshot`). Not yet wired
+      into matching/tailoring — Phase 4.
+- [x] A second, independent live-submission kill switch
+      (`LIVE_SUBMISSION_ENABLED`, default `false`), on top of Phase 2's
+      approval gate, which is otherwise completely unchanged.
+- [x] Idempotent JSON→Postgres migration script
+      (`scripts/migrate-json-to-postgres.ts`): backup-first, dry-run, never
+      reactivates an orphaned (undiscovered-provenance) job or a mid-flight
+      run as an active state, never invents an `Approval` row, validates
+      record counts.
+- [x] Docker Compose: Postgres, Redis, an opt-in `worker` service built from
+      `Dockerfile.worker` — built, started, gracefully stopped (SIGTERM) and
+      restarted successfully on this checkout.
+- [x] Structured, redacted logging (`lib/log.ts`, `pino`) and `/api/health`
+      (liveness) + `/api/ready` (readiness: DB/Redis connectivity, queue
+      depth, worker health, retry counts, failure reasons, workflow
+      transitions).
+- [x] Tests added: `tests/database.spec.ts` (8), `tests/workflow.spec.ts`
+      (10), `tests/queue.spec.ts` (5), `tests/resilience.spec.ts` (2),
+      `tests/migration.spec.ts` (3) — 28 new, all 26 Phase 1/2 tests still
+      pass unmodified (54 total).
+- [x] Verification: `npm run lint` / `npm run typecheck` / `npm run build` /
+      `npm test` (54/54) / `npm audit --json` (4 high, documented unreachable)
+      / `npx prisma validate` / `docker compose config` (+ `--profile workers`)
+      / a real build+run+stop+restart of the `worker` container — all run
+      clean on this checkout as of 2026-12-23.
+- [ ] Not done in Phase 3 (explicitly out of scope): evidence-linked
+      matching/tailoring/review snapshots (Phase 4), the verified-receipt
+      dispatch model (Phase 5/6), `Job.id` surrogate-key migration for true
+      multi-tenancy, `public/landing/` and demo-media updates.
 
 ## Week 4 — Evidence-linked matching/tailoring/review snapshots — not started
 

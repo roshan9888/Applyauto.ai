@@ -1,0 +1,76 @@
+# ApplyPilot AI — local development infrastructure (Phase 3).
+#
+# Loopback-only: every published port binds 127.0.0.1, so nothing here is
+# reachable from outside this machine. See docs/LOCAL_DEVELOPMENT.md.
+#
+# Host ports are non-default (5433/6380) to avoid colliding with other
+# Postgres/Redis instances you may already have running locally.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-applypilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-applypilot}
+      POSTGRES_DB: ${POSTGRES_DB:-applypilot}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - applypilot-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-applypilot} -d ${POSTGRES_DB:-applypilot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - applypilot-internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+    volumes:
+      - applypilot-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - applypilot-internal
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-applypilot}:${POSTGRES_PASSWORD:-applypilot}@postgres:5432/${POSTGRES_DB:-applypilot}
+      REDIS_URL: redis://redis:6379
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ROLEFLOW_DATA_DIR: /data
+    volumes:
+      - applypilot-worker-data:/data
+    networks:
+      - applypilot-internal
+    # Workers only process ingestion/extraction/parsing/document-prep —
+    # never submission (live dispatch stays disabled in Phase 3).
+    profiles:
+      - workers
+
+networks:
+  applypilot-internal:
+    driver: bridge
+
+volumes:
+  applypilot-postgres-data:
+  applypilot-redis-data:
+  applypilot-worker-data:

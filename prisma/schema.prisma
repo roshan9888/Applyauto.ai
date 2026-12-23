@@ -1,0 +1,623 @@
+// ApplyPilot AI — Phase 3 schema.
+// PostgreSQL owns application state and history. Redis/BullMQ (see lib/queue/*)
+// only carries disposable work references; this file is the source of truth
+// (docs/DATABASE_DESIGN.md).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Connection URL lives in prisma.config.ts (Migrate) and lib/db.ts (runtime,
+// via a @prisma/adapter-pg driver adapter) — Prisma 7 no longer reads `url`
+// from this file.
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Identity and ownership. Every candidate-scoped row carries ownerId so
+// ownership can be enforced in both the service layer and the database
+// (foreign keys + unique constraints scoped by owner). Phase 3 ships a single
+// bootstrapped local user (see prisma/seed.ts) — the schema is multi-user
+// capable, but a full auth/login flow is not Phase 3 scope.
+// ---------------------------------------------------------------------------
+
+model User {
+  id          String    @id @default(uuid())
+  authSubject String    @unique
+  disabledAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  candidateProfile CandidateProfile?
+  resumeVersions   ResumeVersion[]
+  jobs             Job[]
+  importRows       ImportRow[]
+  applications     Application[]
+  auditEvents      AuditEvent[]
+
+  @@map("users")
+}
+
+// ---------------------------------------------------------------------------
+// Candidate profile: master profile + immutable versions + evidenced facts.
+// ---------------------------------------------------------------------------
+
+/// The live, candidate-editable master profile — what ResumePanel reads and
+/// writes directly. ProfileVersion below holds immutable, evidenced
+/// snapshots taken *from* this row (never the other way around).
+model CandidateProfile {
+  id      String @id @default(uuid())
+  ownerId String @unique
+  owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  resume           Json?
+  resumeText       String  @default("")
+  originalResumeId String?
+  baseResumeId     String?
+  preferences      Json    @default("{}")
+  answers          Json    @default("[]")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  versions         ProfileVersion[]
+  currentVersionId String?
+
+  @@map("candidate_profiles")
+}
+
+model ProfileVersion {
+  id        String           @id @default(uuid())
+  profileId String
+  profile   CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  ownerId   String
+  revision  Int
+
+  // Structured profile content. Sub-document shape (arrays of employment /
+  // education / project entries) stays JSON — the relational, auditable part
+  // of this model is the Fact table below, not every resume bullet.
+  personalInfo        Json
+  professionalSummary String @default("")
+  skills              Json   @default("[]")
+  employmentHistory   Json   @default("[]")
+  education           Json   @default("[]")
+  projects            Json   @default("[]")
+  certifications      Json   @default("[]")
+  achievements        Json   @default("[]")
+  workPreferences     Json   @default("{}")
+  noticePeriod        String @default("")
+  expectedSalary      String @default("")
+  workAuthorization   String @default("")
+
+  // Immutable once verifiedAt is set — later edits must create a new revision.
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  facts  Fact[]
+  drafts Draft[]
+
+  @@unique([profileId, revision])
+  @@map("profile_versions")
+}
+
+enum FactCategory {
+  personal
+  skill
+  employment
+  education
+  project
+  certification
+  achievement
+  preference
+  screening_answer
+  other
+}
+
+/// Stable evidence for every generated statement — the anchor that keeps
+/// resume tailoring and form answers from fabricating candidate facts.
+model Fact {
+  id               String         @id @default(uuid())
+  profileVersionId String
+  profileVersion   ProfileVersion @relation(fields: [profileVersionId], references: [id], onDelete: Cascade)
+  ownerId          String
+  category         FactCategory
+  claim            String
+  sourceRef        String
+  valueRef         Json
+  verified         Boolean        @default(false)
+  createdAt        DateTime       @default(now())
+
+  draftLinks DraftFact[]
+  answers    ApplicationAnswer[]
+
+  @@index([profileVersionId])
+  @@map("facts")
+}
+
+// ---------------------------------------------------------------------------
+// Resumes (candidate-uploaded / generated resume documents — metadata; bytes
+// live under ROLEFLOW_DATA_DIR, same as Phase 1/2).
+// ---------------------------------------------------------------------------
+
+enum ResumeKind {
+  original
+  base
+  tailored
+}
+
+model ResumeVersion {
+  id              String     @id @default(uuid())
+  ownerId         String
+  owner           User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  kind            ResumeKind
+  jobId           String?
+  job             Job?       @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  label           String
+  fileName        String
+  mimeType        String
+  contentDigest   String
+  coverLetter     String?
+  coverLetterFile String?
+  createdAt       DateTime   @default(now())
+
+  changes   ResumeChange[]
+  drafts    Draft[]
+  agentRuns AgentRun[]
+
+  @@index([ownerId])
+  @@map("resume_versions")
+}
+
+model ResumeChange {
+  id              String        @id @default(uuid())
+  resumeVersionId String
+  resumeVersion   ResumeVersion @relation(fields: [resumeVersionId], references: [id], onDelete: Cascade)
+  section         String
+  change          String
+  reason          String
+
+  @@map("resume_changes")
+}
+
+// ---------------------------------------------------------------------------
+// Jobs (postings) — the only way a row appears here is through the manual
+// import pipeline (lib/jobs/ingest.ts). No column or relation here is ever
+// written by a discovery/search path.
+// ---------------------------------------------------------------------------
+
+enum JobSource {
+  greenhouse
+  lever
+  ashby
+  web
+}
+
+model Job {
+  id                String    @id
+  ownerId           String
+  owner             User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  source            JobSource
+  provider          String
+  tenant            String?
+  externalId        String
+  canonicalUrl      String
+  applyUrl          String
+  title             String
+  company           String
+  location          String
+  postedAt          DateTime?
+  description       String?
+  descriptionDigest String?
+  employmentType    String?
+  seniority         String?
+  applyNote         String?
+  quickFit          Int?
+  quickFitReason    String?
+  fetchedAt         DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  importRows     ImportRow[]
+  applications   Application[]
+  resumeVersions ResumeVersion[]
+
+  @@unique([ownerId, provider, tenant, externalId])
+  @@map("jobs")
+}
+
+enum ImportSource {
+  paste
+  csv
+}
+
+enum ImportDecision {
+  accepted
+  duplicate
+  rejected
+}
+
+/// Append-only audit trail: every job came from one of these rows, never
+/// from discovery. Only the interactive import service (lib/jobs/ingest.ts)
+/// may insert — enforced at the service layer, since the database cannot
+/// attribute an insert to "the import UI" on its own.
+model ImportRow {
+  id          String         @id @default(uuid())
+  ownerId     String
+  owner       User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  requestId   String
+  rowNo       Int
+  source      ImportSource
+  originalUrl String
+  decision    ImportDecision
+  reason      String?
+  jobId       String?
+  job         Job?           @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  createdAt   DateTime       @default(now())
+
+  applications Application[]
+
+  @@unique([ownerId, requestId, rowNo])
+  @@map("import_rows")
+}
+
+// ---------------------------------------------------------------------------
+// Applications — the workflow root. Every application names the accepted
+// import row that justified its creation, so manual provenance is a
+// database constraint, not just a code convention.
+// ---------------------------------------------------------------------------
+
+enum WorkflowState {
+  IMPORTED
+  QUEUED
+  PROCESSING
+  ANALYZED
+  NEEDS_INPUT
+  DOCUMENTS_READY
+  READY_FOR_REVIEW
+  APPROVED
+  SUBMITTING
+  SUBMITTED
+  UNKNOWN
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+model Application {
+  id              String        @id @default(uuid())
+  ownerId         String
+  owner           User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  jobId           String
+  job             Job           @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  acceptedRowId   String
+  acceptedRow     ImportRow     @relation(fields: [acceptedRowId], references: [id], onDelete: Restrict)
+  state           WorkflowState @default(IMPORTED)
+  // Optimistic concurrency token — every state transition and draft/review
+  // write bumps this and callers must present the version they read.
+  version         Int           @default(0)
+  currentReviewId String?       @unique
+  currentReview   Review?       @relation("currentReview", fields: [currentReviewId], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  drafts      Draft[]
+  reviews     Review[]            @relation("applicationReviews")
+  attempts    Attempt[]
+  agentRuns   AgentRun[]
+  auditEvents AuditEvent[]
+  checkpoint  WorkflowCheckpoint?
+
+  @@unique([ownerId, jobId])
+  @@map("applications")
+}
+
+model Draft {
+  id               String         @id @default(uuid())
+  applicationId    String
+  application      Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  revision         Int
+  profileVersionId String
+  profileVersion   ProfileVersion @relation(fields: [profileVersionId], references: [id], onDelete: Restrict)
+  resumeVersionId  String?
+  resumeVersion    ResumeVersion? @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  matchRef         Json?
+  createdAt        DateTime       @default(now())
+
+  answers   ApplicationAnswer[]
+  facts     DraftFact[]
+  documents Document[]
+  reviews   Review[]
+
+  @@unique([applicationId, revision])
+  @@map("drafts")
+}
+
+/// First-class application answers — docs/DATABASE_DESIGN.md's "answers_ref"
+/// made relational so every answer can be queried and traced to a Fact.
+model ApplicationAnswer {
+  id        String   @id @default(uuid())
+  draftId   String
+  draft     Draft    @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  ownerId   String
+  question  String
+  answer    String
+  fieldKey  String?
+  factId    String?
+  fact      Fact?    @relation(fields: [factId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+
+  @@index([draftId])
+  @@map("application_answers")
+}
+
+/// "fact_refs" — which evidenced facts justified this draft's content.
+model DraftFact {
+  draftId String
+  draft   Draft  @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  factId  String
+  fact    Fact   @relation(fields: [factId], references: [id], onDelete: Cascade)
+
+  @@id([draftId, factId])
+  @@map("draft_facts")
+}
+
+enum DocumentKind {
+  resume
+  cover_letter
+  other
+}
+
+/// Immutable rendered output for a draft. A new draft revision gets new rows
+/// — existing Document rows are never updated in place.
+model Document {
+  id            String       @id @default(uuid())
+  draftId       String
+  draft         Draft        @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  kind          DocumentKind
+  objectRef     String
+  contentDigest String
+  mimeType      String
+  createdAt     DateTime     @default(now())
+
+  @@unique([draftId, kind])
+  @@map("documents")
+}
+
+/// A frozen snapshot presented to the candidate for approval: exact answers,
+/// document digests and destination, so later edits can never retroactively
+/// change what was approved.
+model Review {
+  id            String      @id @default(uuid())
+  applicationId String
+  application   Application @relation("applicationReviews", fields: [applicationId], references: [id], onDelete: Cascade)
+  draftId       String
+  draft         Draft       @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  destination   String
+  formDigest    String
+  payloadDigest String
+  createdAt     DateTime    @default(now())
+
+  approval     Approval?
+  asCurrentFor Application? @relation("currentReview")
+
+  @@map("reviews")
+}
+
+/// One active grant per review. Edits create a new Draft + Review, which
+/// leaves this grant orphaned (never reused) — see Application.currentReviewId.
+model Approval {
+  id         String    @id @default(uuid())
+  reviewId   String    @unique
+  review     Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  ownerId    String
+  sessionRef String?
+  approvedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  consumedAt DateTime?
+
+  attempt Attempt?
+
+  @@map("approvals")
+}
+
+enum AttemptStatus {
+  dispatching
+  unknown
+  confirmed
+  rejected
+  failed
+}
+
+model Attempt {
+  id            String        @id @default(uuid())
+  applicationId String
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  approvalId    String        @unique
+  approval      Approval      @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+  status        AttemptStatus @default(dispatching)
+  startedAt     DateTime      @default(now())
+  receiptRef    String?
+  reason        String?
+  createdAt     DateTime      @default(now())
+
+  agentRuns AgentRun[]
+
+  // A partial unique index restricting an application to at most one
+  // "live" attempt (dispatching/unknown/confirmed) at a time is added in a
+  // follow-up raw-SQL migration — see prisma/migrations/*_attempt_partial_unique.
+  @@index([applicationId])
+  @@map("attempts")
+}
+
+// ---------------------------------------------------------------------------
+// Agent runs — the browser-agent session (formerly the JSON ApplicationRun).
+// ---------------------------------------------------------------------------
+
+enum RunStatus {
+  running
+  needs_input
+  blocked
+  awaiting_approval
+  submitted
+  skipped
+  failed
+  cancelled
+}
+
+model AgentRun {
+  id                String         @id @default(uuid())
+  applicationId     String
+  application       Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  attemptId         String?
+  attempt           Attempt?       @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  resumeVersionId   String?
+  resumeVersion     ResumeVersion? @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
+  status            RunStatus      @default(running)
+  pending           Json?
+  currentUrl        String         @default("")
+  steps             Int            @default(0)
+  outcome           String?
+  usageInputTokens  Int            @default(0)
+  usageOutputTokens Int            @default(0)
+  usageModelCalls   Int            @default(0)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  events RunEvent[]
+
+  @@index([applicationId])
+  @@map("agent_runs")
+}
+
+enum RunEventKind {
+  info
+  action
+  thought
+  warning
+  error
+  user
+  success
+}
+
+model RunEvent {
+  id         String       @id @default(uuid())
+  agentRunId String
+  agentRun   AgentRun     @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+  sequence   Int
+  at         DateTime     @default(now())
+  kind       RunEventKind
+  label      String
+  detail     String?
+
+  @@unique([agentRunId, sequence])
+  @@map("run_events")
+}
+
+// ---------------------------------------------------------------------------
+// Workflow engine — current checkpoint (recovery) + generic audit trail.
+// ---------------------------------------------------------------------------
+
+/// The current, resumable position of an application's workflow. `version`
+/// is the optimistic-concurrency token transitions must present; `context`
+/// holds whatever a worker needs to resume after a crash (e.g. which queue
+/// stage it was in, partial extraction output).
+model WorkflowCheckpoint {
+  id            String        @id @default(uuid())
+  applicationId String        @unique
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  state         WorkflowState
+  version       Int           @default(0)
+  context       Json          @default("{}")
+  updatedAt     DateTime      @updatedAt
+
+  @@map("workflow_checkpoints")
+}
+
+enum AuditActorType {
+  candidate
+  system
+  worker
+}
+
+/// Append-only audit log. Every workflow transition is recorded here
+/// (event = "workflow_transition", reason carries from→to), alongside
+/// import decisions, approvals and anything else worth a durable trail.
+model AuditEvent {
+  id            String         @id @default(uuid())
+  applicationId String?
+  application   Application?   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  ownerId       String
+  owner         User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sequence      Int
+  actorType     AuditActorType
+  event         String
+  reason        String?
+  payload       Json?
+  occurredAt    DateTime       @default(now())
+
+  @@unique([applicationId, sequence])
+  @@index([ownerId, occurredAt])
+  @@map("audit_events")
+}
+
+// ---------------------------------------------------------------------------
+// Background processing — PostgreSQL stays authoritative; BullMQ/Redis only
+// carries a disposable reference to the same row (lib/queue/*).
+// ---------------------------------------------------------------------------
+
+enum QueueName {
+  job_ingestion
+  job_extraction
+  resume_parsing
+  document_preparation
+}
+
+enum TaskStatus {
+  pending
+  active
+  completed
+  failed
+  dead_letter
+  cancelled
+}
+
+model BackgroundTask {
+  id             String     @id @default(uuid())
+  queue          QueueName
+  bullJobId      String?
+  ownerId        String?
+  refId          String
+  status         TaskStatus @default(pending)
+  attempts       Int        @default(0)
+  maxAttempts    Int        @default(5)
+  lastError      String?
+  progress       Int?
+  idempotencyKey String     @unique
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  outbox OutboxEntry?
+
+  @@index([queue, status])
+  @@map("background_tasks")
+}
+
+/// Transactional outbox: a row here is written in the same transaction as
+/// the state change that requires background work. A relay process
+/// (lib/queue/outbox.ts) polls `publishedAt IS NULL`, enqueues the BullMQ
+/// job and stamps `publishedAt` — so "committed to Postgres" and "will be
+/// enqueued" never disagree.
+model OutboxEntry {
+  id          String         @id @default(uuid())
+  taskId      String         @unique
+  task        BackgroundTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  queue       QueueName
+  payload     Json
+  createdAt   DateTime       @default(now())
+  publishedAt DateTime?
+
+  @@index([publishedAt])
+  @@map("outbox")
+}

@@ -2,6 +2,32 @@
 
 **Proposal • PostgreSQL and Prisma • 23 December 2026**
 
+## Implementation status (Phase 3, 2026-12-23)
+
+This proposal is now implemented in `prisma/schema.prisma` (25 models, 10
+enums, 4 migrations). The implementation follows this proposal's intent —
+UUID primary keys (except `Job.id`, below), owner-scoped rows, immutable
+evidence/review/document records, an append-only audit trail, the
+transactional outbox, and the six transition rules under "Transition rules"
+below — but some table and state names differ from the literal proposal text,
+reconciled against Phase 3's own explicit instructions. Differences, not a
+silent rewrite:
+
+| This proposal | Actual implementation | Why |
+|---|---|---|
+| `postings` | `Job` | Phase 3's instructions explicitly named `Jobs` as a required model; kept the Phase 1/2 name rather than renaming a table every existing route/store function already references. |
+| `work_items` (stage, lease_until, retry_count) | `BackgroundTask` + `OutboxEntry` (BullMQ-backed) | Phase 3's instructions specifically asked for Redis/BullMQ queues with their own retry/backoff/dead-letter mechanics, which subsumes the proposed lease-based `work_items` design — `BackgroundTask` tracks status/attempts/progress; the outbox guarantees delivery into BullMQ. |
+| States: `PREPARING`, `READY_FOR_REVIEW`, `SKIPPED`, `UNKNOWN`, `SUBMITTED` (implied) | `WorkflowState` enum: `IMPORTED, QUEUED, PROCESSING, ANALYZED, NEEDS_INPUT, DOCUMENTS_READY, READY_FOR_REVIEW, APPROVED, SUBMITTING, SUBMITTED, UNKNOWN, FAILED, SKIPPED, CANCELLED` | Phase 3's instructions enumerated this exact 14-state list literally; implemented as given rather than the proposal's shorter sketch. `PROCESSING -> READY_FOR_REVIEW` is also a direct edge (not only via `ANALYZED`/`DOCUMENTS_READY`), since Phase 3's runner doesn't yet wire the full matching/tailoring pipeline that would populate those as distinct stops — Phase 4 scope; both routes are valid so Phase 4 can add the longer one without a schema change. |
+| `Job.id` implied UUID (via "UUID primary keys") | `Job.id` is still the Phase 1/2 deterministic string (e.g. `web-acd32841-5d3`) | Changing `Job`'s id type would be invasive across the whole codebase for a capability (true multi-tenant Job identity) outside this phase's target: one local candidate. **Known limitation, not silently accepted:** the `(ownerId, provider, tenant, externalId)` unique index is correctly owner-scoped, but the primary key itself is not, so two different owners cannot both hold a `Job` row for the identical external posting today. Tested and documented explicitly in `tests/database.spec.ts`. A real fix needs a surrogate-key schema migration. |
+| `approvals`, `attempts` reconciliation fully wired into live dispatch | `Approval`/`Attempt` modeled and migrated; nothing in the live runner creates or consumes them yet | The verified-receipt dispatch model these tables exist for is explicitly Phase 5/6 scope (`docs/IMPLEMENTATION_PLAN.md`); Phase 3 keeps live submission behind an additional, independent kill switch (`LIVE_SUBMISSION_ENABLED`, default `false`) rather than wiring partial, unverified dispatch logic ahead of that model. |
+| `profile_versions`/`facts` wired into matching/tailoring | Modeled, migrated, and the creation/verification capability is implemented (`lib/repo/profile.ts`) and tested; not yet called from matching or tailoring | Evidence-linked matching/tailoring/review snapshots are explicitly Phase 4 scope (`docs/IMPLEMENTATION_PLAN.md` Week 4). |
+
+Everything else in this document — the logical schema's intent, the six
+transition rules, and the migration/retention principles — is implemented as
+originally proposed. See `docs/PHASE_3_REPORT.md` for the full changed-files
+list and `docs/LOCAL_DEVELOPMENT.md`/`docs/DATABASE_MIGRATION.md` for how to
+run and migrate into it.
+
 The [upstream store](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/store.ts) uses files and process-local write coordination. Use PostgreSQL for authorization and work history, private encrypted storage for documents, and Redis only for replaceable work references.
 
 ## Logical schema

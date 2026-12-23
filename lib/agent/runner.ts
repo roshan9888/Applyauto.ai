@@ -1,10 +1,14 @@
 import { randomUUID } from "crypto";
 import type { Page } from "playwright";
+import type { WorkflowState } from "@prisma/client";
 import { openai, UserFacingError } from "../ai";
 import { config } from "../config";
+import { getCurrentOwnerId } from "../owner";
+import { getApplicationForJob, recoverIfOrphaned } from "../repo/applications";
 import { resumeToText } from "../resume/text";
 import { getProfile, resumeFilePath, saveProfile, saveRun } from "../store";
 import type { ApplicationRun, Job, PendingRequest, Profile, ResumeVersion, RunEvent, RunStatus } from "../types";
+import { InvalidTransitionError, transitionWorkflow } from "../workflow/engine";
 import { ActionError, clickElement, DECLINE, demographicBlock, elementLabel, fillField, invalidFields, isFormSubmitControl, isSubmitLike, uploadFile } from "./actions";
 import { agentContext } from "./browser";
 import { AGENT_INSTRUCTIONS, AGENT_TOOLS } from "./prompts";
@@ -28,7 +32,36 @@ type Ctl = {
   /** Fill attempts per field+value, to stop retry loops. */
   attempts?: Map<string, number>;
   declineDemographics?: boolean;
+  /** Mirrors the Application's WorkflowCheckpoint (lib/workflow/engine.ts) — kept so each advance() call can present its own optimistic-concurrency version. */
+  applicationId: string;
+  workflowState: WorkflowState;
+  workflowVersion: number;
 };
+
+/**
+ * Best-effort workflow-state advance: logs and swallows an invalid edge or a
+ * lost optimistic-concurrency race rather than crashing a live browser
+ * session over state-machine bookkeeping. The one caller that needs a hard
+ * failure (starting a new run) checks the result itself instead of relying
+ * on this swallowing.
+ */
+async function advance(ctl: Ctl, to: WorkflowState, reason: string): Promise<boolean> {
+  try {
+    const result = await transitionWorkflow({
+      applicationId: ctl.applicationId,
+      to,
+      expectedVersion: ctl.workflowVersion,
+      actorType: to === "APPROVED" || to === "CANCELLED" ? "candidate" : "system",
+      reason,
+    });
+    ctl.workflowState = result.state;
+    ctl.workflowVersion = result.version;
+    return true;
+  } catch (err) {
+    ctl.history.push(`workflow: could not move to ${to} (${err instanceof Error ? err.message : String(err)})`);
+    return false;
+  }
+}
 
 type Registry = { runs: Map<string, Ctl>; pages: Set<Page> };
 const registry = ((globalThis as { __roleflowRuns?: Registry }).__roleflowRuns ??= { runs: new Map(), pages: new Set() });
@@ -200,6 +233,13 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
           ctl.history.push(`click [${id}] NOT DONE: the form still has empty or invalid required fields: ${invalid.join("; ")}. Fix them first.`);
           return "stop";
         }
+        if (!config.liveSubmissionEnabled()) {
+          ctl.history.push(`click [${id}] BLOCKED: live submission is disabled in this build. Stop here — do not retry.`);
+          log(ctl, "warning", "Live submission is disabled", "This build reviews and fills applications but does not submit them yet. Finish manually if you want to apply.");
+          setStatus(ctl, "blocked", { type: "user_action", kind: "live_submission_disabled", message: "Live submission is disabled in this build. Review the completed form and submit it yourself if you want to apply." });
+          return "stop";
+        }
+        await advance(ctl, "SUBMITTING", "final submit click (click tool)");
       }
       const { message } = await clickElement(snap, id);
       if (finalAction) ctl.submitClicked = true;
@@ -245,6 +285,7 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
     case "ask_user": {
       const question = String(args.question);
       const fields = ((args.field_ids as string[]) || []).map((id) => elementLabel(snap, id));
+      await advance(ctl, "NEEDS_INPUT", "asked the candidate a question");
       setStatus(ctl, "needs_input", { type: "question", question, fields });
       log(ctl, "user", "Needs your input", question);
       const reply = await waitForUser(ctl);
@@ -255,11 +296,13 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
       ctl.history.push(`ask_user → candidate answered: "${reply.answer}" (to: ${question})`);
       ctl.context += `\n- Q: ${question}\n  A: ${reply.answer}`;
       log(ctl, "info", "You answered", reply.answer);
+      await advance(ctl, "PROCESSING", "candidate answered");
       setStatus(ctl, "running");
       return "stop";
     }
     case "request_user_action": {
       const message = String(args.message);
+      await advance(ctl, "NEEDS_INPUT", `needs you in the browser (${args.kind})`);
       setStatus(ctl, "blocked", { type: "user_action", kind: String(args.kind), message });
       log(ctl, "user", `Waiting for you in the browser (${args.kind})`, message);
       await page.bringToFront().catch(() => {});
@@ -267,6 +310,7 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
       if (reply.type === "cancel") throw new Cancelled();
       ctl.history.push(`request_user_action(${args.kind}) → candidate says it is done; re-check the page`);
       log(ctl, "info", "You finished the step in the browser");
+      await advance(ctl, "PROCESSING", "candidate finished the browser step");
       setStatus(ctl, "running");
       return "stop";
     }
@@ -282,6 +326,7 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
         return "stop";
       }
       if (!ctl.approved) {
+        await advance(ctl, "READY_FOR_REVIEW", "presented for candidate review");
         setStatus(ctl, "awaiting_approval", { type: "approval", summary, unresolved });
         log(ctl, "user", "Ready for your review", summary);
         await page.bringToFront().catch(() => {});
@@ -290,7 +335,15 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
         log(ctl, "info", "You approved the submission");
         setStatus(ctl, "running");
         ctl.approved = true;
+        await advance(ctl, "APPROVED", "candidate approved");
       }
+      if (!config.liveSubmissionEnabled()) {
+        ctl.history.push("ready_to_submit: approved, but live submission is disabled in this build. Stop here — do not retry.");
+        log(ctl, "warning", "Live submission is disabled", "This build reviews and fills applications but does not submit them yet. Finish manually if you want to apply.");
+        setStatus(ctl, "blocked", { type: "user_action", kind: "live_submission_disabled", message: "Live submission is disabled in this build. Review the completed form and submit it yourself if you want to apply." });
+        return "stop";
+      }
+      await advance(ctl, "SUBMITTING", "final submit click (ready_to_submit tool)");
       try {
         await clickElement(snap, submitId);
       } catch {
@@ -311,14 +364,17 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
           ctl.history.push("finish(submitted) REJECTED: the final submit button has not been clicked in this run.");
           return "stop";
         }
+        await advance(ctl, "SUBMITTED", "agent confirmed submission");
         ctl.run.outcome = message;
         log(ctl, "success", "Application submitted", message);
         setStatus(ctl, "submitted");
       } else if (outcome === "already_applied" || outcome === "closed") {
+        await advance(ctl, "SKIPPED", outcome === "closed" ? "job closed" : "already applied");
         ctl.run.outcome = message;
         log(ctl, "info", outcome === "closed" ? "Job is closed" : "Already applied", message);
         setStatus(ctl, "skipped");
       } else {
+        await advance(ctl, "FAILED", message);
         ctl.run.outcome = message;
         log(ctl, "error", "Agent could not finish", message);
         setStatus(ctl, "failed");
@@ -437,6 +493,23 @@ export async function startApplication(job: Job, version: ResumeVersion) {
   if (activeCtl()) throw new UserFacingError("Another application is in progress. Finish or stop it first.");
   const profile = await getProfile();
   if (!profile.resume) throw new UserFacingError("Upload your resume first.");
+
+  const ownerId = await getCurrentOwnerId();
+  const found = await getApplicationForJob(ownerId, job.id);
+  // No live run exists in this process (checked above), so an "active"
+  // checkpoint here can only be orphaned by a crash or restart — recover it
+  // to a safe state before trying to start a new one.
+  const recovered = await recoverIfOrphaned(found.applicationId, found.state, found.version);
+  let queuedVersion: number;
+  try {
+    const queued = await transitionWorkflow({ applicationId: found.applicationId, to: "QUEUED", expectedVersion: recovered.version, actorType: "candidate", reason: "candidate started application" });
+    const processing = await transitionWorkflow({ applicationId: found.applicationId, to: "PROCESSING", expectedVersion: queued.version, actorType: "system", reason: "agent run starting" });
+    queuedVersion = processing.version;
+  } catch (err) {
+    if (err instanceof InvalidTransitionError) throw new UserFacingError(`This application can't be started right now (currently ${err.from}).`);
+    throw err;
+  }
+
   const now = new Date().toISOString();
   const run: ApplicationRun = {
     id: randomUUID(),
@@ -468,20 +541,28 @@ export async function startApplication(job: Job, version: ResumeVersion) {
     history: [],
     attempts: new Map(),
     declineDemographics: !profile.preferences.demographics.trim() || DECLINE.test(profile.preferences.demographics),
+    applicationId: found.applicationId,
+    workflowState: "PROCESSING",
+    workflowVersion: queuedVersion,
   };
   registry.runs.set(run.id, ctl);
   log(ctl, "info", `Starting application with ${version.label}`);
 
   void execute(ctl, job.applyUrl)
-    .catch((err) => {
+    .catch(async (err) => {
       if (err instanceof Cancelled || ctl.cancelled) {
         log(ctl, "info", "Stopped", ctl.submitClicked ? "The submit button had already been clicked." : "Nothing was submitted. The tab stays open if you want to finish manually.");
+        // A click landed but we stopped before confirming the outcome —
+        // that's an uncertain send (docs/DATABASE_DESIGN.md rule 5), not a
+        // clean cancel.
+        await advance(ctl, ctl.submitClicked ? "UNKNOWN" : "CANCELLED", "candidate stopped the run");
         setStatus(ctl, "cancelled");
         return;
       }
       const message = err instanceof UserFacingError ? err.message : "The browser agent hit an unexpected error.";
       ctl.run.outcome = message;
       log(ctl, "error", "Run failed", err instanceof UserFacingError ? undefined : short(String((err as Error)?.message), 300));
+      await advance(ctl, ctl.submitClicked ? "UNKNOWN" : "FAILED", "run failed");
       setStatus(ctl, "failed");
     })
     .finally(() => void capture(ctl));

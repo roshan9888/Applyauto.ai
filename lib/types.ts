@@ -78,6 +78,10 @@ export type JobSource = "greenhouse" | "lever" | "ashby" | "web";
 export type Job = {
   id: string;
   source: JobSource;
+  /** Provider/tenant/externalId identify the posting on its ATS, independent of our local id string — see docs/DATABASE_DESIGN.md's "postings". */
+  provider?: string;
+  tenant?: string;
+  externalId?: string;
   title: string;
   company: string;
   location: string;
