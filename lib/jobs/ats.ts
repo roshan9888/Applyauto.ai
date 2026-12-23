@@ -5,6 +5,7 @@ import { GROUNDING_RULES, structured, UserFacingError } from "../ai";
 import { isPublicHttpTarget } from "../url-safety";
 import type { Job } from "../types";
 import { fetchJson, fetchPublicText, htmlToText } from "./http";
+import { normalizeJobUrl } from "./url";
 
 const now = () => new Date().toISOString();
 
@@ -99,6 +100,16 @@ async function ashby(org: string, id: string): Promise<Job> {
   };
 }
 
+export type AtsPlatform = "greenhouse" | "lever" | "ashby" | "unsupported";
+
+/** Cheap, synchronous host check — no network call. Used for the import preview and ATS badges. */
+export function detectAtsPlatform(url: URL): AtsPlatform {
+  if (/(^|\.)greenhouse\.io$/.test(url.hostname)) return "greenhouse";
+  if (/(^|\.)lever\.co$/.test(url.hostname)) return "lever";
+  if (url.hostname === "jobs.ashbyhq.com") return "ashby";
+  return "unsupported";
+}
+
 export async function fetchAtsJob(rawUrl: string): Promise<Job | null> {
   const url = new URL(rawUrl);
   const parts = url.pathname.split("/").filter(Boolean);
@@ -131,26 +142,12 @@ export async function importJobFromUrl(rawUrl: string): Promise<Job> {
     throw new UserFacingError("That doesn't look like a valid link.");
   }
   if (!(await isPublicHttpTarget(url.toString()))) throw new UserFacingError("Only public http(s) job links can be loaded.");
-  const onLinkedIn = url.hostname === "linkedin.com" || url.hostname.endsWith(".linkedin.com");
-  const li = onLinkedIn && (url.pathname.match(/jobs\/view\/(?:[^/]*-)?(\d+)/) || [null, url.searchParams.get("currentJobId")]);
-  if (li && li[1]) {
-    const { linkedInDetails } = await import("./linkedin");
-    return linkedInDetails({
-      id: `li-${li[1]}`,
-      source: "linkedin",
-      title: "",
-      company: "",
-      location: "",
-      url: `https://www.linkedin.com/jobs/view/${li[1]}/`,
-      applyUrl: `https://www.linkedin.com/jobs/view/${li[1]}/`,
-      fetchedAt: now(),
-    });
-  }
 
   const ats = await fetchAtsJob(url.toString());
   if (ats) return ats;
 
-  const id = `web-${createHash("sha1").update(url.toString()).digest("hex").slice(0, 12)}`;
+  // Equivalent links (tracking params, trailing slash) share one posting identity.
+  const id = `web-${createHash("sha1").update(normalizeJobUrl(url.toString())).digest("hex").slice(0, 12)}`;
   const base: Job = { id, source: "web", title: "", company: url.hostname.replace(/^www\./, ""), location: "", url: url.toString(), applyUrl: url.toString(), fetchedAt: now() };
   let html = "";
   try {

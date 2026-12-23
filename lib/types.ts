@@ -73,7 +73,7 @@ export type Profile = {
   updatedAt: string;
 };
 
-export type JobSource = "linkedin" | "greenhouse" | "lever" | "ashby" | "web";
+export type JobSource = "greenhouse" | "lever" | "ashby" | "web";
 
 export type Job = {
   id: string;
@@ -91,6 +91,23 @@ export type Job = {
   quickFit?: number;
   quickFitReason?: string;
   fetchedAt: string;
+};
+
+/** How a job URL entered the system. Only ever explicit candidate input. */
+export type ImportSource = "paste" | "csv";
+export type ImportDecision = "accepted" | "duplicate" | "rejected";
+
+/** One row of a manual import request — the audit trail that a job came from a candidate-supplied URL. */
+export type ImportRow = {
+  id: string;
+  requestId: string;
+  rowNo: number;
+  source: ImportSource;
+  originalUrl: string;
+  decision: ImportDecision;
+  reason?: string;
+  jobId?: string;
+  createdAt: string;
 };
 
 export type Match = {
@@ -128,7 +145,6 @@ export type ApplicationRun = {
   jobId: string;
   job: Pick<Job, "title" | "company" | "location" | "url" | "source">;
   resumeVersionId: string;
-  autoSubmit: boolean;
   status: RunStatus;
   pending: PendingRequest | null;
   currentUrl: string;

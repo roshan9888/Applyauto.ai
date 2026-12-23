@@ -11,7 +11,7 @@ export const config = {
   maxAgentSteps: () => Number(process.env.AGENT_MAX_STEPS || 40),
   maxRunTokens: () => Number(process.env.AGENT_MAX_RUN_TOKENS || 150_000),
   // turbopackIgnore keeps private data out of build file tracing.
-  dataDir: process.env.ROLEFLOW_DATA_DIR?.trim() || path.join(/* turbopackIgnore: true */ process.cwd(), "data"),
+  dataDir: () => process.env.ROLEFLOW_DATA_DIR?.trim() || path.join(/* turbopackIgnore: true */ process.cwd(), "data"),
 };
 
-export const dataPath = (...parts: string[]) => path.join(config.dataDir, ...parts);
+export const dataPath = (...parts: string[]) => path.join(config.dataDir(), ...parts);

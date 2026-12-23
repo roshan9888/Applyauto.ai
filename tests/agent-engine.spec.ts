@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
-import { demographicBlock, fillField, invalidFields, isSubmitLike, uploadFile } from "../lib/agent/actions";
+import { demographicBlock, fillField, invalidFields, isFormSubmitControl, isSubmitLike, uploadFile } from "../lib/agent/actions";
 import { formatSnapshot, takeSnapshot } from "../lib/agent/snapshot";
 
 // Agent form engine against fixtures modelled on Greenhouse, Lever and Ashby (no OpenAI calls).
@@ -91,6 +91,30 @@ test("final submit buttons are recognised for the approval gate", () => {
   expect(isSubmitLike("Send application")).toBe(true);
   expect(isSubmitLike("Apply for this job")).toBe(false);
   expect(isSubmitLike("Next")).toBe(false);
+});
+
+// S3: the approval gate must not rely on button wording alone. A native submit control
+// inside a <form> is a second, independent signal that the runner also checks.
+test("a native submit button is gated even when its wording doesn't say so", async ({ page }) => {
+  await page.setContent(`<!doctype html><html><body><form>
+    <input id="fn" required>
+    <button type="button">Cancel</button>
+    <button>Go</button>
+  </form></body></html>`);
+  const snap = await takeSnapshot(page);
+  const go = snap.elements.find((e) => e.label === "Go")!;
+  const cancel = snap.elements.find((e) => e.label === "Cancel")!;
+  // A <button> with no explicit type defaults to type="submit" per the HTML spec.
+  expect(isSubmitLike(go.label)).toBe(false); // wording alone would miss this
+  expect(isFormSubmitControl(snap, go.id)).toBe(true); // the DOM signal catches it
+  expect(isFormSubmitControl(snap, cancel.id)).toBe(false); // explicit type="button" never submits
+});
+
+test("a button outside any form is never treated as a final submit", async ({ page }) => {
+  await page.setContent(`<!doctype html><html><body><button>Go</button></body></html>`);
+  const snap = await takeSnapshot(page);
+  const go = snap.elements.find((e) => e.label === "Go")!;
+  expect(isFormSubmitControl(snap, go.id)).toBe(false);
 });
 
 // Lever's location field clears typed text on blur unless a suggestion is clicked.

@@ -5,7 +5,7 @@ import { config } from "../config";
 import { resumeToText } from "../resume/text";
 import { getProfile, resumeFilePath, saveProfile, saveRun } from "../store";
 import type { ApplicationRun, Job, PendingRequest, Profile, ResumeVersion, RunEvent, RunStatus } from "../types";
-import { ActionError, clickElement, DECLINE, demographicBlock, elementLabel, fillField, invalidFields, isSubmitLike, uploadFile } from "./actions";
+import { ActionError, clickElement, DECLINE, demographicBlock, elementLabel, fillField, invalidFields, isFormSubmitControl, isSubmitLike, uploadFile } from "./actions";
 import { agentContext } from "./browser";
 import { AGENT_INSTRUCTIONS, AGENT_TOOLS } from "./prompts";
 import { isPublicHttpTarget } from "../url-safety";
@@ -43,15 +43,6 @@ export const isLive = (id: string) => {
   return Boolean(r && ACTIVE.includes(r.status));
 };
 const activeCtl = () => [...registry.runs.values()].find((c) => ACTIVE.includes(c.run.status));
-export const hasActiveRun = () => Boolean(activeCtl());
-
-export async function waitForRunEnd(id: string) {
-  for (;;) {
-    const run = registry.runs.get(id)?.run;
-    if (!run || !ACTIVE.includes(run.status)) return run;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-}
 
 function persist(ctl: Ctl) {
   ctl.run.updatedAt = new Date().toISOString();
@@ -74,8 +65,7 @@ function candidateContext(job: Job, profile: Profile, version: ResumeVersion) {
   const [first, ...rest] = r.name.trim().split(/\s+/);
   const p = profile.preferences;
   const pref = (label: string, v: string) => `${label}: ${v || "unknown (ask if required)"}`;
-  const source =
-    job.source === "linkedin" ? "LinkedIn" : job.source === "web" ? "Company careers page" : "Company careers page / job board";
+  const source = job.source === "web" ? "Company careers page" : "Company careers page / job board";
   return `TASK: Apply to "${job.title}" at ${job.company} (${job.location}). Listing URL: ${job.url}
 Listing source (for "how did you hear about us"): ${source}
 
@@ -112,9 +102,7 @@ function stepInput(ctl: Ctl, snap: Snapshot) {
     ? ctl.submitClicked
       ? "The candidate APPROVED and the final submit button was clicked. Verify the outcome now; fix any validation errors and resubmit if needed; then call finish."
       : "The candidate APPROVED final submission. Click the final submit button, then verify."
-    : ctl.run.autoSubmit
-      ? "Auto-submit is ON: when everything is filled, call ready_to_submit and the submission will proceed without waiting."
-      : "Final submission NOT approved yet. Call ready_to_submit before the final submit click.";
+    : "Final submission NOT approved yet. Call ready_to_submit before the final submit click.";
   return `${ctl.context}
 
 STATUS: ${approval}
@@ -186,16 +174,27 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
       }
       if (done.length) log(ctl, "action", `Filled ${done.length} field${done.length > 1 ? "s" : ""}`, done.join("\n"));
       if (failed.length) log(ctl, "warning", `${failed.length} field${failed.length > 1 ? "s need" : " needs"} another try`, failed.join("\n"));
+      // Content changed after approval but before the submit click stuck: the candidate
+      // reviewed a form that no longer matches what would actually be sent. Never reuse
+      // that approval — make the agent ask again.
+      if (done.length && ctl.approved && !ctl.submitClicked) {
+        ctl.approved = false;
+        ctl.history.push("NOTE: form content changed after approval. Call ready_to_submit again before clicking submit.");
+        log(ctl, "warning", "Form changed after your approval", "A fresh review is needed before submitting.");
+      }
       return "next";
     }
     case "click": {
       const id = String(args.id);
       const label = elementLabel(snap, id);
-      if (isSubmitLike(label) && !ctl.approved) {
+      // Two independent signals gate the final action: the button's wording AND the DOM's
+      // own submit semantics (native submit control inside a <form>) — neither alone.
+      const finalAction = isSubmitLike(label) || isFormSubmitControl(snap, id);
+      if (finalAction && !ctl.approved) {
         ctl.history.push(`click [${id}] BLOCKED: "${label}" looks like the final submit. Call ready_to_submit first.`);
         return "stop";
       }
-      if (isSubmitLike(label)) {
+      if (finalAction) {
         const invalid = await invalidFields(snap, id);
         if (invalid.length) {
           ctl.history.push(`click [${id}] NOT DONE: the form still has empty or invalid required fields: ${invalid.join("; ")}. Fix them first.`);
@@ -203,7 +202,7 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
         }
       }
       const { message } = await clickElement(snap, id);
-      if (isSubmitLike(label)) ctl.submitClicked = true;
+      if (finalAction) ctl.submitClicked = true;
       ctl.history.push(`click [${id}] ok: ${message}${args.purpose ? ` (${args.purpose})` : ""}`);
       log(ctl, "action", `Clicked "${short(label, 50)}"`, args.purpose ? String(args.purpose) : undefined);
       await page.waitForTimeout(1200);
@@ -283,17 +282,13 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
         return "stop";
       }
       if (!ctl.approved) {
-        if (ctl.run.autoSubmit) {
-          log(ctl, "info", "Form complete — auto-submit is on", summary);
-        } else {
-          setStatus(ctl, "awaiting_approval", { type: "approval", summary, unresolved });
-          log(ctl, "user", "Ready for your review", summary);
-          await page.bringToFront().catch(() => {});
-          const reply = await waitForUser(ctl);
-          if (reply.type !== "approve") throw new Cancelled();
-          log(ctl, "info", "You approved the submission");
-          setStatus(ctl, "running");
-        }
+        setStatus(ctl, "awaiting_approval", { type: "approval", summary, unresolved });
+        log(ctl, "user", "Ready for your review", summary);
+        await page.bringToFront().catch(() => {});
+        const reply = await waitForUser(ctl);
+        if (reply.type !== "approve") throw new Cancelled();
+        log(ctl, "info", "You approved the submission");
+        setStatus(ctl, "running");
         ctl.approved = true;
       }
       try {
@@ -438,7 +433,7 @@ async function execute(ctl: Ctl, applyUrl: string) {
   }
 }
 
-export async function startApplication(job: Job, version: ResumeVersion, autoSubmit: boolean) {
+export async function startApplication(job: Job, version: ResumeVersion) {
   if (activeCtl()) throw new UserFacingError("Another application is in progress. Finish or stop it first.");
   const profile = await getProfile();
   if (!profile.resume) throw new UserFacingError("Upload your resume first.");
@@ -448,7 +443,6 @@ export async function startApplication(job: Job, version: ResumeVersion, autoSub
     jobId: job.id,
     job: { title: job.title, company: job.company, location: job.location, url: job.url, source: job.source },
     resumeVersionId: version.id,
-    autoSubmit,
     status: "running",
     pending: null,
     currentUrl: job.applyUrl,

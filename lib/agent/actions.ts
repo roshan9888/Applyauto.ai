@@ -248,6 +248,11 @@ export const elementLabel = (snap: Snapshot, id: string) => {
 
 export const isSubmitLike = (label: string) => /\bsubmit\b|send application|finish application/i.test(label);
 
+// A second, independent signal from the DOM itself (not the button's wording): a native
+// submit control inside a <form>. The approval gate below treats this OR isSubmitLike as
+// "final action," so a mislabeled submit button can't bypass approval on wording alone.
+export const isFormSubmitControl = (snap: Snapshot, id: string) => Boolean(snap.elements.find((e) => e.id === id)?.formSubmit);
+
 // Uses the browser's own constraint validation.
 export async function invalidFields(snap: Snapshot, submitId: string) {
   const { loc } = element(snap, submitId);

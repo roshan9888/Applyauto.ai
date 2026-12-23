@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { dataPath } from "./config";
-import type { ApplicationRun, Job, Preferences, Profile, ResumeVersion } from "./types";
+import type { ApplicationRun, ImportRow, Job, Preferences, Profile, ResumeVersion } from "./types";
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
   try {
@@ -87,6 +87,22 @@ export async function saveJobs(jobs: Job[]) {
   for (const job of jobs) all[job.id] = { ...all[job.id], ...job };
   await writeJson("jobs.json", all);
   return jobs.map((j) => all[j.id]);
+}
+
+// Append-only audit trail: every job came from one of these rows, never from discovery.
+export async function listImportRows() {
+  return readJson<ImportRow[]>("import-rows.json", []);
+}
+let importRowsLock: Promise<unknown> = Promise.resolve();
+export function appendImportRows(rows: ImportRow[]) {
+  const task = importRowsLock.then(async () => {
+    const all = await listImportRows();
+    const next = [...rows, ...all];
+    await writeJson("import-rows.json", next);
+    return rows;
+  });
+  importRowsLock = task.catch(() => {});
+  return task;
 }
 
 export async function listRuns() {

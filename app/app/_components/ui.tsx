@@ -89,7 +89,6 @@ export function Logo() {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  linkedin: "LinkedIn",
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",

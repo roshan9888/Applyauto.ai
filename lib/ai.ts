@@ -48,15 +48,3 @@ export async function structured<S extends z.ZodTypeAny>(opts: {
   if (!res.output_parsed) throw new UserFacingError("The model returned an unexpected response. Please retry.");
   return res.output_parsed as z.infer<S>;
 }
-
-export async function webSearch(instructions: string, input: string) {
-  const res = await openai().responses.create({
-    model: config.model(),
-    reasoning: { effort: "low" },
-    store: false,
-    tools: [{ type: "web_search" }],
-    instructions,
-    input,
-  });
-  return res.output_text;
-}

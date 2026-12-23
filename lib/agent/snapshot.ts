@@ -17,6 +17,8 @@ export type SnapElement = {
   files?: string[];
   accept?: string;
   href?: string;
+  /** A native submit control inside a <form> — a DOM-structural signal, independent of its label text. */
+  formSubmit?: boolean;
 };
 
 type FrameSnap = { url: string; title: string; elements: SnapElement[]; errors: string[]; text: string; modal: boolean };
@@ -140,6 +142,14 @@ const SNAPSHOT_SCRIPT = String.raw`(function (opts) {
       var g = groupOf(el); if (g && g !== label) item.group = g;
     }
     if (kind === 'option' && el.getAttribute('aria-selected') === 'true') item.checked = true;
+    if (kind === 'button') {
+      var isButtonTag = tag === 'button';
+      var effectiveType = isButtonTag ? (type || 'submit') : type;
+      var isSubmitLikeInput = tag === 'input' && /^(submit|image)$/.test(type);
+      if ((isButtonTag && effectiveType === 'submit') || isSubmitLikeInput) {
+        if (el.form || el.closest('form')) item.formSubmit = true;
+      }
+    }
     if (kind === 'file') { item.accept = el.getAttribute('accept') || ''; item.files = Array.prototype.map.call(el.files || [], function (f) { return f.name; }); if (!label) { var cx = contextOf(el); if (cx) item.label = cx; } }
     if (kind === 'input' || kind === 'textarea' || kind === 'select') { if (!label) { var cx2 = contextOf(el); if (cx2) item.context = cx2; } }
     if (kind === 'link') { var h = el.getAttribute('href') || ''; if (h && h.indexOf('javascript:') !== 0) item.href = h.length > 90 ? h.slice(0, 90) + '…' : h; }
@@ -226,6 +236,7 @@ export function formatSnapshot(snap: Snapshot) {
     if (e.accept) bits.push(`accept=${e.accept}`);
     if (e.options) bits.push(`options=[${e.options.join(" | ")}${e.moreOptions ? ` | …${e.moreOptions} more` : ""}]`);
     if (e.href) bits.push(`href=${e.href}`);
+    if (e.formSubmit) bits.push("form-submit");
     return bits.join(" ");
   });
   return lines.join("\n");

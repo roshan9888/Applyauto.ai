@@ -1,13 +1,11 @@
 <div align="center">
 
-<img src="docs/screenshots/01-landing.png" alt="Roleflow landing page" width="100%" />
+<img src="docs/screenshots/01-landing.png" alt="ApplyPilot AI landing page" width="100%" />
 
-# Roleflow
+# ApplyPilot AI
 
-**An open-source AI agent that finds real jobs, tailors your resume to each one, and fills in the actual application in your browser. Nothing is submitted until you approve.**
+**A review tool that tailors your resume to a job you choose and fills in the real application in your browser — for you to approve, never to submit on its own.**
 
-[![CI](https://github.com/Deveshu04/roleflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Deveshu04/roleflow/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/Deveshu04/roleflow/actions/workflows/codeql.yml/badge.svg)](https://github.com/Deveshu04/roleflow/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f6357.svg)](LICENSE)
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
 ![OpenAI](https://img.shields.io/badge/OpenAI-gpt--5.5-412991?logo=openai)
@@ -15,63 +13,60 @@
 
 [Demo](#demo) · [Features](#features) · [Quick start](#quick-start) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
 
+ApplyPilot AI is a downstream rework of [Roleflow](https://github.com/Deveshu04/roleflow) that removes automatic job discovery and
+automatic submission in favor of two binding rules: **you supply every job URL, and you approve every submission.** See
+[CLAUDE.md](CLAUDE.md) and [docs/](docs/) for the full review packet behind that decision.
+
 </div>
 
 ## Demo
 
-<a href="docs/media/roleflow-demo.mp4"><img src="docs/media/roleflow-demo.gif" alt="Roleflow demo: search, tailor, and the browser agent filling a real application" width="100%" /></a>
+<a href="docs/media/roleflow-demo.mp4"><img src="docs/media/roleflow-demo.gif" alt="Demo: tailoring a resume and the browser agent filling a real application" width="100%" /></a>
 
-<p align="center"><a href="docs/media/roleflow-demo.mp4"><b>▶ Watch the full demo (75 s, MP4)</b></a> · made with <a href="video/">Remotion</a></p>
+<p align="center"><a href="docs/media/roleflow-demo.mp4"><b>▶ Watch the demo (75 s, MP4)</b></a> · made with <a href="video/">Remotion</a></p>
 
-<sub>Real UI and a real agent run on a live Greenhouse posting with a fictional candidate. The run was stopped at the approval step, so nothing was submitted.</sub>
+<sub>Recorded before the Phase 2 rework below; it predates the manual-import workspace and still shows the retired search/autopilot UI. A new recording is a follow-up item (see docs/PHASE_2_REPORT.md).</sub>
 
 ## Why
 
-Applying for jobs is the same loop over and over: find a role, tweak your resume, retype the same answers into another form, upload, repeat. Roleflow automates the loop but keeps you in charge:
+Applying for jobs is the same loop over and over: paste a job you found, tweak your resume, retype the same answers into another form, upload, repeat. ApplyPilot AI automates the tedious part but keeps every decision with you:
 
-- It works on **live listings and the employers' real application forms**, not a sandbox.
+- **You supply every job.** It never searches, discovers or recommends postings — paste a link or import a CSV of links you chose.
+- It works on **real employers' real application forms**, not a sandbox.
 - It **never invents** experience, dates, salary or work authorization. When it doesn't know something, it asks you.
-- It **stops before the final Submit** and shows you exactly what it filled.
+- It **stops before the final Submit**, every time, and shows you exactly what it filled. There is no auto-submit setting.
 
 ## Features
 
 | | |
 |---|---|
-| 🔎 **Live job search** | LinkedIn's public listings plus company career sites on **Greenhouse, Lever and Ashby** (found with OpenAI web search and verified through each ATS's public API). Results are ranked against your resume. You can also paste any job link. |
+| ➕ **Manual job import** | Paste up to 10 job links, or import a CSV with a preview you confirm first. Supports **Greenhouse, Lever and Ashby** out of the box, plus generic job pages. Duplicate links and unsupported pages are flagged, never silently guessed. |
 | 📄 **Resume understanding** | Upload a PDF or DOCX. The text and hidden hyperlinks are parsed into a structured profile. |
 | 🎯 **Match analysis** | A score with concrete evidence from your resume, the gaps, and the things worth confirming before you apply. |
 | ✍️ **Per-job tailoring** | A rewritten resume PDF and cover letter for each job. Every edit is listed with a reason. Employers, titles, dates and education are restored in code, and skills you never listed are dropped. |
-| 🤖 **Browser agent** | Opens the real application in Chrome and fills it in: text fields, dropdowns, type-aheads, checkboxes and resume uploads. Multi-step and LinkedIn Easy Apply flows are supported. A live view and timeline show every action. |
-| 🙋 **Human in the loop** | Asks for missing facts (and remembers your answers), pauses for sign-ins and CAPTCHAs, and waits for **Approve & submit**. |
-| 🚀 **Autopilot** | Give it a role, a location and a number of applications. It searches, picks the best matches, tailors your resume for each and applies one by one, still stopping for your approval. |
-| 🛡️ **Guardrails in code** | Submit gate, browser-validation check, demographic "decline" enforcement, URL allow-list, retry and token caps. |
+| 🤖 **Browser agent** | Opens the real application in Chrome and fills it in: text fields, dropdowns, type-aheads, checkboxes and resume uploads. A live view and timeline show every action. |
+| 🙋 **Human in the loop** | Asks for missing facts (and remembers your answers), pauses for sign-ins and CAPTCHAs, and waits for your explicit **Approve & submit** on every single application. |
+| 🛡️ **Guardrails in code** | Submit gate checked by two independent signals (not button wording alone), approval invalidated if the form changes after review, demographic "decline" enforcement, URL allow-list, retry and token caps. |
 
 ## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/03-search-and-match.png" alt="Live search results ranked against the resume, with match analysis" /><br/><sub><b>Live search + match analysis.</b> Real listings ranked by fit, with evidence and gaps.</sub></td>
     <td width="50%"><img src="docs/screenshots/05-agent-review.png" alt="Browser agent paused for review after filling a real Ashby application" /><br/><sub><b>Browser agent.</b> It filled a real Ashby form, uploaded the tailored resume and is waiting for approval.</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/04-tailored-resume.png" alt="Tailored resume change log and PDF preview" /><br/><sub><b>Tailored resume.</b> Each change explained; anything not on your resume is listed as not claimed.</sub></td>
-    <td><img src="docs/screenshots/06-autopilot.png" alt="Autopilot mode" /><br/><sub><b>Autopilot.</b> Runs from search to submit for several jobs, with a readiness checklist.</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/screenshots/02-workspace.png" alt="Workspace with search and parsed resume" /><br/><sub><b>Workspace.</b> Natural-language search, sources, and the parsed resume profile.</sub></td>
+    <td width="50%"><img src="docs/screenshots/04-tailored-resume.png" alt="Tailored resume change log and PDF preview" /><br/><sub><b>Tailored resume.</b> Each change explained; anything not on your resume is listed as not claimed.</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots use a fictional candidate.</sub>
+<sub>Screenshots predate the Phase 2 rework and show the retired search UI in places; a reshoot against the current workspace is a follow-up item (see docs/PHASE_2_REPORT.md). Screenshots use a fictional candidate.</sub>
 
 ## How it works
 
 ```mermaid
 flowchart LR
   R["Resume PDF/DOCX"] --> P["Parse<br/>gpt-5.5 structured output"]
-  Q["Role + location"] --> S["Search<br/>LinkedIn · Greenhouse · Lever · Ashby"]
+  U0["Job link(s) you paste or CSV you confirm"] --> I["Import<br/>Greenhouse · Lever · Ashby · generic"]
   P --> M["Match + tailor<br/>resume PDF + cover letter"]
-  S --> M
+  I --> M
   M --> A["Browser agent<br/>observe → decide → act"]
   A --> H{"Needs you?"}
   H -- "question / sign-in" --> U["You answer or act"] --> A
@@ -87,8 +82,8 @@ The full design, with data flows, state machine, guardrails, data model and API,
 Requirements: **Node.js 20.9+**, **Google Chrome** (or Edge, via `BROWSER_CHANNEL=msedge`), and an **OpenAI API key**.
 
 ```bash
-git clone https://github.com/Deveshu04/roleflow.git
-cd roleflow
+git clone <this-repository-url>
+cd applypilot-ai
 npm install
 cp .env.example .env.local      # then set OPENAI_API_KEY
 npm run dev
@@ -97,9 +92,9 @@ npm run dev
 Open **http://127.0.0.1:3000**. The landing page is at `/` and the workspace at `/app`.
 
 1. **Upload your resume**, then open **Application details** and fill in your location, work authorization, notice period and salary expectations, so the agent rarely has to stop and ask.
-2. *(Optional)* Click **Connect LinkedIn** and sign in yourself in the Chrome window that opens. The session stays in the agent's own browser profile, and the app never sees your password.
-3. **Search** for a role or paste a job link, then **Analyze**, **Tailor for this job** and **Run application agent**. Or switch to **Autopilot** to do several jobs in a row.
-4. Answer any question in the agent panel, check the filled form in Chrome, and click **Approve & submit**. **Don't submit** stops the run and leaves the tab open.
+2. **Add jobs**: paste up to 10 job links (Greenhouse, Lever, Ashby or a generic page), or import a CSV — review the parsed rows before confirming.
+3. Pick a job from the **Job queue**, then **Analyze**, **Tailor for this job** and **Run application agent**.
+4. Answer any question in the agent panel, check the filled form in Chrome, and click **Approve & submit**. **Don't submit** stops the run and leaves the tab open. Every application needs its own explicit approval — there is no setting that skips this.
 
 ## Configuration
 
@@ -107,8 +102,8 @@ All settings are environment variables in `.env.local`:
 
 | Variable | Default | Description |
 |---|---|---|
-| `OPENAI_API_KEY` | — | **Required.** Used for parsing, matching, tailoring, web search and the agent. |
-| `OPENAI_MODEL` | `gpt-5.5` | Model for parsing, matching, tailoring and search. |
+| `OPENAI_API_KEY` | — | **Required.** Used for resume parsing, matching, tailoring, job-description extraction and the agent. |
+| `OPENAI_MODEL` | `gpt-5.5` | Model for parsing, matching, tailoring and job-description extraction. |
 | `OPENAI_AGENT_MODEL` | `OPENAI_MODEL` | Model that drives the browser agent. |
 | `BROWSER_CHANNEL` | `chrome` | `chrome`, `msedge` or `chromium`. |
 | `HEADLESS` | `false` | Hide the agent's browser. You then can't sign in or solve CAPTCHAs. |
@@ -121,9 +116,9 @@ All settings are environment variables in `.env.local`:
 ## Privacy and responsible use
 
 - **Local-first.** Everything stays in `data/` on your machine, which is git-ignored. The server binds to `127.0.0.1` only, and the API rejects cross-site and non-localhost requests. Resume text and job pages are sent to OpenAI for processing.
-- **Your credentials stay yours.** Roleflow never asks for passwords, never creates accounts and never bypasses CAPTCHAs or bot checks.
-- **You are the applicant.** Review every form before approving. Auto-submit is off by default.
-- **LinkedIn:** automating actions on your LinkedIn account may break LinkedIn's User Agreement and could lead to restrictions. Keep the volume low and apply only to roles you'd apply to by hand.
+- **Your credentials stay yours.** ApplyPilot AI never asks for passwords, never creates accounts and never bypasses CAPTCHAs or bot checks.
+- **You choose every job.** There is no search, discovery or recommendation feature. Only job URLs you paste or confirm from a CSV are ever processed.
+- **You are the applicant.** Review every form before approving. There is no auto-submit setting, for any application.
 
 ## Development
 
@@ -134,25 +129,25 @@ npm run build        # production build
 npm test             # agent form-engine tests (no API key needed)
 ```
 
-The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby, including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard.
+The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, and the approval gate — all with no live network calls and no OpenAI key required.
 
-CI runs on every push and pull request:
+CI (`.github/workflows/`) runs on every push and pull request to `main`:
 
 - lint, typecheck and tests on Node 22 and 24
 - a production build
-- gitleaks secret scanning and `npm audit`
-- dependency review
+- gitleaks secret scanning and `npm audit` on runtime dependencies
+- dependency review (pull requests only)
 - CodeQL
 
 ```
 app/            workspace UI and API route handlers
-lib/jobs        job sources, import, ranking, match analysis
+lib/jobs        ATS adapters, manual URL/CSV ingestion, match analysis
 lib/resume      parsing, tailoring, PDF rendering
-lib/agent       browser agent: page snapshot, actions, runner, autopilot
+lib/agent       browser agent: page snapshot, actions, runner
 public/landing  landing page
-tests/          form-engine tests
-video/          Remotion source of the demo video
-docs/           architecture, screenshots, media
+tests/          form-engine, import-ledger and approval-gate tests
+video/          Remotion source of the demo video (out of scope, see CLAUDE.md)
+docs/           review packet, architecture, screenshots, media, SBOM/audit snapshots
 ```
 
 ## Contributing
@@ -163,4 +158,4 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and th
 
 [MIT](LICENSE) © 2026 Deveshu Pathak
 
-<sub>Built with Next.js, the OpenAI API, Playwright and Remotion. Roleflow is not affiliated with LinkedIn, Greenhouse, Lever or Ashby.</sub>
+<sub>Built with Next.js, the OpenAI API, Playwright and Remotion. A downstream rework of <a href="https://github.com/Deveshu04/roleflow">Roleflow</a> (MIT, &copy; Deveshu Pathak). Not affiliated with Greenhouse, Lever or Ashby.</sub>

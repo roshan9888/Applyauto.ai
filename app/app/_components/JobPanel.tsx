@@ -13,7 +13,6 @@ export function JobPanel({
   versions,
   originalId,
   agentBusy,
-  linkedInSignedIn,
   onVersionsChanged,
   onStart,
 }: {
@@ -22,9 +21,8 @@ export function JobPanel({
   versions: ResumeVersion[];
   originalId: string | null;
   agentBusy: boolean;
-  linkedInSignedIn: boolean;
   onVersionsChanged: () => Promise<void>;
-  onStart: (jobId: string, versionId: string, autoSubmit: boolean) => Promise<void>;
+  onStart: (jobId: string, versionId: string) => Promise<void>;
 }) {
   // Keyed by job id in the parent, so state resets per job.
   const [detail, setDetail] = useState<Job>(job);
@@ -35,7 +33,6 @@ export function JobPanel({
   const [tailoring, setTailoring] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
   const [showLetter, setShowLetter] = useState(false);
-  const [autoSubmit, setAutoSubmit] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
 
@@ -88,7 +85,7 @@ export function JobPanel({
     setStarting(true);
     setError("");
     try {
-      await onStart(job.id, chosenVersion, autoSubmit);
+      await onStart(job.id, chosenVersion);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -238,11 +235,9 @@ export function JobPanel({
           <h3 className="font-semibold">Apply with the browser agent</h3>
         </div>
         <p className="mt-2 text-sm text-muted">
-          Opens the real application in a visible Chrome window, fills it from your resume and details, uploads your resume, and stops for your approval before submitting.
+          Opens the real application in a visible Chrome window, fills it from your resume and details, uploads your resume, and always
+          stops for your explicit approval before the final submit click.
         </p>
-        {detail.source === "linkedin" && !linkedInSignedIn && (
-          <div className="mt-3"><Notice tone="warn">LinkedIn jobs need you signed in to LinkedIn in the agent&apos;s browser. Use “Connect LinkedIn” at the top, or the agent will pause and ask you to sign in.</Notice></div>
-        )}
         <fieldset className="mt-4 grid gap-2 text-sm">
           <legend className="mb-1 font-medium">Resume to upload</legend>
           {tailoredVersion && (
@@ -256,13 +251,6 @@ export function JobPanel({
             <span>Your original upload</span>
           </label>
         </fieldset>
-        <label className="mt-3 flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={autoSubmit} onChange={(e) => setAutoSubmit(e.target.checked)} />
-          <span>
-            Submit automatically when the form is complete
-            <span className="block text-xs text-muted">Off by default: the agent waits for you to review and approve the final click.</span>
-          </span>
-        </label>
         <Button className="mt-4 w-full py-3" onClick={start} busy={starting} disabled={!hasResume || !chosenVersion || agentBusy || loading}>
           <Bot size={17} /> {agentBusy ? "Another application is running" : "Run application agent"}
         </Button>
