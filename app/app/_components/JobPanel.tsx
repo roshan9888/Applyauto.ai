@@ -7,6 +7,7 @@ import type { ValidationReport } from "@/lib/ai/validate";
 import type { AnswerResult } from "@/lib/ai/screening";
 import { api, errorText, timeAgo } from "./api";
 import { BrowserInspectionPanel } from "./BrowserInspectionPanel";
+import { ReviewCenterPanel } from "./ReviewCenterPanel";
 import { Button, Card, Notice, SourceBadge, Spinner } from "./ui";
 
 type Tailored = { version: ResumeVersion; gaps: string[]; validation: ValidationReport; draftId: string };
@@ -346,6 +347,7 @@ export function JobPanel({
       </div>
 
       <BrowserInspectionPanel job={detail} />
+      <ReviewCenterPanel job={detail} />
 
       <div id="apply" className="mt-6 border-t border-line pt-5">
         <div className="flex items-center gap-2">

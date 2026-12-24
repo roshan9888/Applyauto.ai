@@ -14,6 +14,30 @@ Scope and revision are recorded in [Architecture](ARCHITECTURE.md). Priorities d
 | S4 · High for hosted use | [Request guard](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/request-guard.ts) checks host and origin for a local app. [Browser profile](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/agent/browser.ts) persists sign-ins. These are local deployment assumptions. | Keep loopback binding, authenticate review sessions, isolate browser storage and enforce ownership for every record and image. No public deployment under the current assumptions. Test T6. |
 | S5 · High | [Architecture](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/docs/ARCHITECTURE.md) describes screenshots sent to a model, local files and a screen endpoint. Candidate and session details may appear in these channels. | Redact before inference, disable full screenshots by default, restrict previews and separate private documents from logs. Test T6–T7. |
 
+## Implementation status (Phase 6, 2026-12-24)
+
+**S3 (click classification / verified-receipt) is further improved for the
+simulated/synthetic-employer path, but remains open for real live
+submission.** Phase 6 builds the "verified receipt" model this finding asked
+for — a single-use `Approval` consumed exactly once (`Approval.reviewId`
+unique, enforced by the schema), a dispatch transaction that never assumes a
+click succeeded, and `lib/execution/confirmation.ts`'s pattern-matched
+evidence requirement (a result panel's text must match a known
+confirmation/rejection shape; anything ambiguous or missing becomes
+`UNKNOWN`, never `SUBMITTED`) — but this model only ever runs against
+`simulated` (zero I/O) or `synthetic_employer` (a local, in-memory-only
+fixture, never a real employer site) execution. `ExecutionMode.live` has no
+working implementation and is rejected at four independent layers
+(`docs/PHASE_6_REPORT.md` §4; `docs/SUBMISSION_ENGINE.md` §1), so S3's
+original finding — a click and model report are insufficient proof of
+acceptance against a *real* employer form — remains unresolved for the
+legacy `lib/agent/runner.ts` path, which Phase 6 does not touch. Test
+coverage: `docs/PHASE_6_REPORT.md` §6–§7 (30 new tests, including 11
+dedicated security-regression tests in `tests/approval-security.spec.ts`).
+
+No other finding's status changes. `npm audit --json` is unchanged from
+Phase 3/4/5/5.5 — Phase 6 added zero new npm dependencies.
+
 ## Dependency evidence
 
 [Manifest](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/package.json) declares Node >=20.9.0, ten production dependencies and ten development dependencies. [Lockfile](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/package-lock.json) uses format 3. Its root identifies roleflow-demo 0.1.0 while the manifest says roleflow 1.0.0. Matching visible direct ranges suggest metadata drift. A failed install cannot be inferred. Normalize metadata in a reviewed downstream change and compare the dependency graph.

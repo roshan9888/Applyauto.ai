@@ -9,11 +9,12 @@ import { resumeToText } from "../resume/text";
 import { getProfile, resumeFilePath, saveProfile, saveRun } from "../store";
 import type { ApplicationRun, Job, PendingRequest, Profile, ResumeVersion, RunEvent, RunStatus } from "../types";
 import { InvalidTransitionError, transitionWorkflow } from "../workflow/engine";
-import { ActionError, clickElement, DECLINE, demographicBlock, elementLabel, fillField, invalidFields, isFormSubmitControl, isSubmitLike, uploadFile } from "./actions";
+import { ActionError, clickElement, DECLINE, demographicBlock, elementLabel, fillField, invalidFields, uploadFile } from "./actions";
 import { agentContext } from "./browser";
 import { AGENT_INSTRUCTIONS, AGENT_TOOLS } from "./prompts";
 import { isPublicHttpTarget } from "../url-safety";
 import { formatSnapshot, takeSnapshot, type Snapshot } from "./snapshot";
+import { classifyAction } from "../browser/policies/actionPolicy";
 
 type UserReply = { type: "answer"; answer: string } | { type: "continue" } | { type: "approve" } | { type: "cancel" };
 
@@ -220,9 +221,14 @@ async function perform(ctl: Ctl, snap: Snapshot, name: string, args: Record<stri
     case "click": {
       const id = String(args.id);
       const label = elementLabel(snap, id);
-      // Two independent signals gate the final action: the button's wording AND the DOM's
-      // own submit semantics (native submit control inside a <form>) — neither alone.
-      const finalAction = isSubmitLike(label) || isFormSubmitControl(snap, id);
+      // Phase 5.5's legacy-execution-path audit (docs/PHASE_5_5_REPORT.md
+      // item 3): this decision now goes through the same centralized action
+      // policy lib/browser/* uses (lib/browser/policies/actionPolicy.ts),
+      // instead of calling isSubmitLike/isFormSubmitControl directly — pure
+      // consolidation, not a behavior change. classifyAction's FINAL_SUBMISSION
+      // case still requires either signal (wording OR a native submit control
+      // inside a <form>), never button label alone.
+      const finalAction = classifyAction({ type: "click", snap, elementId: id }).category === "FINAL_SUBMISSION";
       if (finalAction && !ctl.approved) {
         ctl.history.push(`click [${id}] BLOCKED: "${label}" looks like the final submit. Call ready_to_submit first.`);
         return "stop";

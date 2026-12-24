@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { detectPlatformFromUrl } from "../lib/browser/detection";
-import { classifyField } from "../lib/browser/mapping/classify";
+import { classifyElements, classifyField } from "../lib/browser/mapping/classify";
 import { classifyAction } from "../lib/browser/policies/actionPolicy";
+import { getCurrentOwnerId } from "../lib/owner";
 import { takeSnapshot } from "../lib/agent/snapshot";
 import type { SnapElement } from "../lib/agent/snapshot";
 
@@ -50,6 +51,71 @@ test.describe("field classification (Phase 5 item 5)", () => {
   test("file inputs are resume vs cover letter by wording, never 'unknown'", () => {
     expect(classifyField(el({ kind: "file", label: "Resume/CV" })).category).toBe("resume_upload");
     expect(classifyField(el({ kind: "file", label: "Cover letter (optional)" })).category).toBe("cover_letter");
+  });
+
+  // Phase 5.5 regression tests — docs/PHASE_5_5_REPORT.md's error taxonomy.
+  // Each of these reproduces a real failure found while hardening Phase 5's
+  // 93.0% classification accuracy (see tests/browser-eval.spec.ts for the
+  // resulting corpus-wide numbers).
+  test("a consent checkbox's own label wins even when `group` is an unrelated preceding field (lib/agent/snapshot.ts's groupOf() heuristic bug)", () => {
+    // Reproduces the exact shape observed: a standalone consent checkbox with
+    // no real fieldset around it can be assigned an unrelated earlier
+    // field's label as `group` when the page also has a real checkbox group
+    // elsewhere. The fix is to always try the element's own label first.
+    const consent = el({ kind: "checkbox", label: "I agree to the processing of my data per the privacy policy *", group: "First name *" });
+    expect(classifyField(consent).category).toBe("consent");
+  });
+
+  test("a free-text question mentioning 'experience' is a question, not total_experience/relevant_experience", () => {
+    const question = el({ kind: "textarea", label: "Describe your relevant technical experience for this role." });
+    const result = classifyField(question);
+    expect(result.category).not.toBe("total_experience");
+    expect(result.category).not.toBe("relevant_experience");
+    expect(["technical_question", "behavioral_question"]).toContain(result.category);
+  });
+
+  test("a behavioral free-text question is classified behavioral_question, not technical_question", () => {
+    const behavioral = el({ kind: "textarea", label: "Tell us about a time you faced a conflict with a teammate and how you resolved it." });
+    expect(classifyField(behavioral).category).toBe("behavioral_question");
+  });
+
+  test("a short, literal total-experience field still classifies as total_experience (the textarea exclusion doesn't over-apply)", () => {
+    const years = el({ kind: "select", label: "Total years of professional experience" });
+    expect(classifyField(years).category).toBe("total_experience");
+  });
+
+  test("Indian CTC terminology classifies as compensation, expected before current", () => {
+    expect(classifyField(el({ label: "Expected CTC (LPA)" })).category).toBe("expected_compensation");
+    expect(classifyField(el({ label: "Current CTC (LPA)" })).category).toBe("current_compensation");
+  });
+});
+
+test.describe("controlled AI classification fallback (Phase 5.5 item 2)", () => {
+  // Phase 4's mock-vs-real test design principle (CLAUDE.md): the mock
+  // provider synthesizes schema-valid but semantically arbitrary content, so
+  // this test asserts plumbing only (the gateway was actually called and
+  // recorded usage) — never a specific category the mock happened to return.
+  test("only calls the gateway for a field the deterministic engine left unknown, and always marks the result reviewRequired", async () => {
+    const { prisma } = await import("../lib/db");
+    const ownerId = await getCurrentOwnerId();
+
+    const confidentField: SnapElement = { id: "f1", kind: "input", label: "First name" };
+    const unknownField: SnapElement = { id: "f2", kind: "input", label: "Favorite constellation" };
+    expect(classifyField(unknownField).category).toBe("unknown"); // precondition for this test
+
+    const before = await prisma.aiUsageEvent.count({ where: { ownerId, taskType: "field_classification" } });
+    const fields = await classifyElements([confidentField, unknownField], { ownerId });
+    const after = await prisma.aiUsageEvent.count({ where: { ownerId, taskType: "field_classification" } });
+
+    expect(after).toBe(before + 1); // exactly one gateway call — only for the unknown field, never the confident one
+    const confident = fields.find((f) => f.id === "f1")!;
+    expect(confident.category).toBe("first_name");
+    expect(confident.source).not.toBe("ai_classification");
+
+    const previouslyUnknown = fields.find((f) => f.id === "f2")!;
+    if (previouslyUnknown.source === "ai_classification") {
+      expect(previouslyUnknown.reviewRequired).toBe(true); // an AI-derived category is never auto-trusted
+    }
   });
 });
 

@@ -79,3 +79,68 @@ and generic pages remain **detection + inspection only**, consistent with
 `docs/ATS_ADAPTERS.md` — no fixture-fill requalification applies to them
 because fixture-mode filling for those platforms doesn't exist by design.
 
+## Implementation status (Phase 5.5, 2026-12-24)
+
+Fixture corpus grown 42→75 (80/20 `dev`/`holdout` split); classification
+accuracy raised to 100% on both splits (up from the Phase 5-reported 93.0%);
+a controlled, off-by-default AI classification fallback added; a real
+end-to-end integration test (`tests/e2e-pipeline.spec.ts`) added, covering
+T4/T9's full chain against the live test database rather than isolated
+units. Full numbers and root-cause detail: `docs/PHASE_5_5_REPORT.md`.
+124/124 tests passed.
+
+## Implementation status (Phase 6, 2026-12-24)
+
+T2 ("Attempt preparation with legacy submission settings... Retired options
+are rejected. No grant or employer write results from these actions.") and
+T3 ("Edit a single answer... destination or form after review. Advance the
+clock past grant expiry. Repeat one approval concurrently from two tabs...
+Stale versions cannot dispatch. With an unchanged valid review, at most one
+attempt consumes the grant.") are now also covered on the new Phase 6
+approval/execution path, in addition to T2/T3's existing legacy-runner
+coverage:
+
+- `tests/review-approval-execution.spec.ts` and `tests/phase6-performance.
+  spec.ts` cover T3's exact scenarios on the new path: a stale/expired
+  approval cannot dispatch, a reinspection (plan change) after review
+  invalidates the prior approval, and concurrent approval/dispatch attempts
+  (20-way and 10-way) each resolve to exactly one winner.
+- `tests/approval-security.spec.ts` covers T2's spirit on the new path: no
+  mode other than `simulated`/`synthetic_employer` can ever produce a grant
+  (`live` rejected at four independent layers — `docs/PHASE_6_REPORT.md`
+  §4), and a hand-crafted `live`-mode `Approval` row is still refused at
+  dispatch even if created directly against the database.
+- T5 ("Stop workers before claim, after consumption, after the simulated
+  employer receives a request and before receipt persistence... Preparation
+  recovers. No automatic second dispatch. Uncertain attempts remain
+  UNKNOWN. Only a matching receipt permits confirmed success.") is covered
+  by `tests/approval-security.spec.ts`'s crash-recovery test (a `SUBMITTING`
+  application with no resolved attempt recovers to `UNKNOWN`, never silently
+  `SUBMITTED` or retried) and `tests/review-approval-execution.spec.ts`'s
+  ambiguous/duplicate/closed/validation-error/timeout outcome tests (only a
+  pattern-matched reference-number match becomes `confirmed`).
+
+Measured against this document's **recovery** gate ("Report failure counts,
+p50 and p95 preparation time... Label simulated cost separately"):
+
+| Measurement | Result |
+|---|---|
+| 10 concurrent prepare→approve→dispatch cycles, p50/p95 | 236–240ms / 241–244ms (standalone run; varies with shared-database load, see `docs/PHASE_6_REPORT.md` §8) |
+| 20 concurrent approval grants against one application | exactly 1 wins, 19 rejected |
+| 10 concurrent dispatch attempts against one approved application | exactly 1 `Attempt` row |
+| Cost | $0 — every execution in this phase is `simulated` (zero I/O) or `synthetic_employer` (a local fixture); no real employer cost applies, and none is claimed |
+
+This is explicitly a correctness/concurrency-safety measurement at small
+scale (10–20-way concurrency, 100 records), not a production-throughput
+claim — see `docs/PHASE_6_REPORT.md` §8's honest scope note.
+
+Reconciliation (T5's "Only a matching receipt permits confirmed success")
+is additionally covered end to end: `tests/review-approval-execution.spec.ts`'s
+"an unknown outcome requires reconciliation" test drives a `timeout`-outcome
+attempt to `UNKNOWN`, reconciles it as `non_delivery`, and confirms a fresh
+review→approval→dispatch cycle (not a replay) reaches `SUBMITTED`.
+
+30 new tests this phase; 154/154 total passing. Full detail:
+`docs/PHASE_6_REPORT.md`, `docs/APPROVAL_ARCHITECTURE.md`,
+`docs/SUBMISSION_ENGINE.md`, `docs/RECONCILIATION.md`.
+

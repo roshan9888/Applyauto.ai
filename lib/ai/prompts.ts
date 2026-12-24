@@ -18,4 +18,5 @@ export const PROMPT_VERSIONS: Record<AiTaskType, string> = {
   cover_letter: "cover_letter@v1",
   screening_answer: "screening_answer@v1",
   validation: "validation@v1",
+  field_classification: "browser-field-classify-v1",
 };

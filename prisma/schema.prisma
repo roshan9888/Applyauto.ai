@@ -38,6 +38,7 @@ model User {
   aiUsageEvents    AiUsageEvent[]
   approvedAnswers  ApprovedAnswer[]
   browserTelemetryEvents BrowserTelemetryEvent[]
+  reviews          Review[]
 
   @@map("users")
 }
@@ -434,35 +435,67 @@ model Document {
   @@map("documents")
 }
 
+/// Phase 6's execution-mode tracking (item 6E): every Approval/Attempt names
+/// which kind of execution it authorizes/performed, so a simulated outcome
+/// can never be confused with (or silently promoted into) a real submitted
+/// application. `live` exists as a typed possibility for the still-future
+/// verified-receipt model, but every code path that could act on it fails
+/// closed today — see lib/browser/execution/liveExecutor.ts and
+/// docs/SUBMISSION_ENGINE.md.
+enum ExecutionMode {
+  simulated
+  synthetic_employer
+  live
+}
+
 /// A frozen snapshot presented to the candidate for approval: exact answers,
-/// document digests and destination, so later edits can never retroactively
-/// change what was approved.
+/// document digests, consent selections and destination, so later edits can
+/// never retroactively change what was approved (Phase 6 item 6B). Tied to
+/// one immutable ApplicationPlan version — a new plan version (reinspection,
+/// an edited answer) never updates this row, it always creates a new Review,
+/// which is what leaves any existing unconsumed Approval orphaned.
 model Review {
-  id            String      @id @default(uuid())
-  applicationId String
-  application   Application @relation("applicationReviews", fields: [applicationId], references: [id], onDelete: Cascade)
-  draftId       String
-  draft         Draft       @relation(fields: [draftId], references: [id], onDelete: Restrict)
-  destination   String
-  formDigest    String
-  payloadDigest String
-  createdAt     DateTime    @default(now())
+  id                String           @id @default(uuid())
+  applicationId     String
+  application       Application      @relation("applicationReviews", fields: [applicationId], references: [id], onDelete: Cascade)
+  ownerId           String
+  owner             User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  draftId           String
+  draft             Draft            @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  profileVersionId  String
+  planId            String
+  plan              ApplicationPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planVersion       Int
+  destination       String
+  formDigest        String
+  // Snapshotted copies, not references — immutable even if the source plan
+  // or draft rows were ever mutated (they aren't, by design, but a snapshot
+  // that depended on that forever holding would be a fragile guarantee).
+  finalAnswers      Json
+  documentRefs      Json
+  consentSelections Json
+  payloadDigest     String
+  createdAt         DateTime         @default(now())
 
   approval     Approval?
   asCurrentFor Application? @relation("currentReview")
 
+  @@index([applicationId, createdAt])
   @@map("reviews")
 }
 
 /// One active grant per review. Edits create a new Draft + Review, which
 /// leaves this grant orphaned (never reused) — see Application.currentReviewId.
+/// `mode` is fixed at grant time and re-checked, not re-decided, at dispatch —
+/// see lib/browser/execution/dispatch.ts.
 model Approval {
-  id         String    @id @default(uuid())
-  reviewId   String    @unique
-  review     Review    @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  id         String        @id @default(uuid())
+  reviewId   String        @unique
+  review     Review        @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   ownerId    String
+  mode       ExecutionMode @default(simulated)
   sessionRef String?
-  approvedAt DateTime  @default(now())
+  approvedAt DateTime      @default(now())
   expiresAt  DateTime
   revokedAt  DateTime?
   consumedAt DateTime?
@@ -486,10 +519,18 @@ model Attempt {
   application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   approvalId    String        @unique
   approval      Approval      @relation(fields: [approvalId], references: [id], onDelete: Restrict)
+  executionMode ExecutionMode
   status        AttemptStatus @default(dispatching)
   startedAt     DateTime      @default(now())
   receiptRef    String?
   reason        String?
+  // Sanitized confirmation/rejection evidence from the (always simulated or
+  // synthetic-employer, never live) executor — never raw page HTML or any
+  // candidate PII, see lib/execution/confirmation.ts.
+  evidence                Json?
+  reconciledAt            DateTime?
+  reconciledByActorType   AuditActorType?
+  reconciliationNotes     String?
   createdAt     DateTime      @default(now())
 
   agentRuns AgentRun[]
@@ -497,7 +538,11 @@ model Attempt {
   // A partial unique index restricting an application to at most one
   // "live" attempt (dispatching/unknown/confirmed) at a time is added in a
   // follow-up raw-SQL migration — see prisma/migrations/*_attempt_partial_unique.
+  // This also covers simulated/synthetic_employer attempts (the index isn't
+  // filtered by executionMode), which is what gives Phase 6 "zero duplicate
+  // simulated submissions" for free from an existing constraint.
   @@index([applicationId])
+  @@index([status, reconciledAt])
   @@map("attempts")
 }
 
@@ -687,6 +732,11 @@ enum AiTaskType {
   cover_letter
   screening_answer
   validation
+  /// Phase 5.5 item 2's "controlled AI fallback" — called only for a form
+  /// field the deterministic classifier (lib/browser/mapping/classify.ts)
+  /// left as low-confidence "unknown", never for a field it already
+  /// classified confidently, and never able to return a sensitive category.
+  field_classification
 }
 
 enum AiUsageStatus {
@@ -820,6 +870,8 @@ model ApplicationPlan {
   // version and invalidate previous approval" (Phase 5 item 7).
   supersededAt         DateTime?
   createdAt            DateTime    @default(now())
+
+  reviews Review[]
 
   @@unique([applicationId, version])
   @@index([applicationId, supersededAt])

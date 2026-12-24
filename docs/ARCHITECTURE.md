@@ -144,3 +144,55 @@ not a change to it:
   output, not a repurposing of the `Review`/`Approval`/`Attempt` models the
   diagram's still-unbuilt dispatch worker will eventually need.
 
+## Implementation status (Phase 6, 2026-12-24)
+
+The "Approval service" and "Single-use dispatch worker" boxes above are now
+implemented — `lib/review/`, `lib/approval/` and `lib/execution/` — using the
+`Review`/`Approval`/`Attempt` models exactly as Phase 5 reserved them. Full
+detail in `docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
+`docs/RECONCILIATION.md`, `docs/APPLICATION_TRACKER.md` and
+`docs/PHASE_6_REPORT.md`.
+
+- **The approval service** (`G` in the diagram) is `lib/approval/service.ts`'s
+  `grantApproval()`/`revokeApproval()`: "Create a grant with a proposed
+  ten-minute lifetime, transition to APPROVED and append an event in one
+  transaction" (`docs/DATABASE_DESIGN.md` transition rule 3) implemented
+  almost verbatim, built on an immutable `Review` snapshot
+  (`lib/review/snapshot.ts`) rather than the live, possibly-since-changed
+  `ApplicationPlan` directly.
+- **The dispatch worker** (`S` in the diagram) is `lib/execution/dispatch.ts`'s
+  `dispatchAttempt()`: "revalidates the snapshot and conditionally consumes
+  the grant. Insert one attempt and transition to SUBMITTING in the same
+  transaction. Commit before external work" (transition rule 4) implemented
+  exactly as specified.
+- **The "restricted network gateway" (`E`) and "verified posting" (`A`) nodes
+  are deliberately NOT built for a real destination.** The diagram's dispatch
+  worker in this implementation only ever talks to one of two things: nothing
+  at all (`SimulationExecutor`), or a local, in-memory-only HTML fixture
+  loaded via `page.setContent()` with no `page.goto()` call anywhere
+  (`SyntheticEmployerExecutor`) — never a real network request to any
+  employer site. A third executor, `LiveExecutor`, exists as a placeholder
+  for what would eventually implement the real gateway/verified-posting nodes,
+  but it throws unconditionally with zero I/O and is unreachable through any
+  current code path (`docs/PHASE_6_REPORT.md` §4 — four independent layers
+  all refuse `ExecutionMode.live`). Building the real gateway described by
+  this diagram — one that can distinguish a permissible intermediate request
+  from "one matching final request" against an actual employer's adapter —
+  remains explicitly future work, not attempted this phase.
+- **Reconciliation** (transition rule 6, "Reconcile UNKNOWN against employer
+  evidence") is `lib/reconciliation.ts`'s `reconcileAttempt()` — always a
+  human-supplied verdict, never an automatic process, exactly as "a database
+  transaction cannot guarantee exactly-once delivery to an external site"
+  requires.
+- **The API contracts table's `approve`/`cancel`/`reconcile` endpoints are now
+  built**: `POST /api/jobs/[id]/approve` (+ `DELETE` for the proposal's
+  implied revoke), `POST /api/jobs/[id]/cancel`, `POST /api/reconciliation/
+  [attemptId]` — plus `POST /api/jobs/[id]/execute` (dispatch) and
+  `GET`/`POST /api/jobs/[id]/review`, `GET /api/tracker(/[applicationId])`,
+  which the original sketch's table didn't separately enumerate.
+- The legacy `lib/agent/runner.ts` path and `LIVE_SUBMISSION_ENABLED` are
+  completely untouched by any of the above — a grep-based test
+  (`tests/approval-security.spec.ts`) asserts no import crosses between
+  `lib/execution`/`lib/approval`/`lib/review` and `lib/agent/runner`/
+  `lib/agent/actions` in either direction.
+

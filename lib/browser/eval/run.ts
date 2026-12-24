@@ -3,7 +3,7 @@ import { config } from "../../config";
 import { detectPlatform } from "../detection";
 import { inspectForm } from "../inspection/formSnapshot";
 import { allFillablePlatformFixtures, generateInspectionOnlyFixtures, type Fixture } from "./fixtures";
-import { classificationAccuracy, detectionAccuracy, discoveryRecall, type EvaluationReport } from "./metrics";
+import { classificationAccuracy, confusionMatrix, detectionAccuracy, discoveryRecall, perCategoryStats, type ClassificationCase, type EvaluationReport } from "./metrics";
 
 export const EVAL_DISCLAIMER =
   "This report measures ATS detection, field discovery and field classification against LOCALLY GENERATED SYNTHETIC FIXTURES ONLY " +
@@ -24,6 +24,7 @@ export async function runBrowserEvaluationSuite(): Promise<EvaluationReport> {
   const fixtures: Fixture[] = [
     ...allFillablePlatformFixtures(),
     ...generateInspectionOnlyFixtures("workday"),
+    ...generateInspectionOnlyFixtures("smartrecruiters"),
     ...generateInspectionOnlyFixtures("generic"),
   ];
 
@@ -31,7 +32,7 @@ export async function runBrowserEvaluationSuite(): Promise<EvaluationReport> {
   const notes: string[] = [];
   const detectionCases: { fixture: Fixture; detected: string }[] = [];
   const discoveryCases: { fixture: Fixture; discoveredCount: number }[] = [];
-  const classificationCases: { fixture: Fixture; expected: Fixture["expectedFieldCategories"]; actual: Fixture["expectedFieldCategories"] }[] = [];
+  const classificationCases: ClassificationCase[] = [];
   const preparationDurationsMs: number[] = [];
   let reviewRequiredFields = 0;
   let totalFields = 0;
@@ -73,6 +74,8 @@ export async function runBrowserEvaluationSuite(): Promise<EvaluationReport> {
   }
 
   const avgPreparationMs = preparationDurationsMs.length ? Math.round(preparationDurationsMs.reduce((a, b) => a + b, 0) / preparationDurationsMs.length) : null;
+  const devCases = classificationCases.filter((c) => c.fixture.split === "dev");
+  const holdoutCases = classificationCases.filter((c) => c.fixture.split === "holdout");
 
   return {
     generatedAt: new Date().toISOString(),
@@ -82,11 +85,18 @@ export async function runBrowserEvaluationSuite(): Promise<EvaluationReport> {
       lever: fixtures.filter((f) => f.id.startsWith("lever-")).length,
       ashby: fixtures.filter((f) => f.id.startsWith("ashby-")).length,
       workday: fixtures.filter((f) => f.id.startsWith("workday-")).length,
+      smartrecruiters: fixtures.filter((f) => f.id.startsWith("smartrecruiters-")).length,
       generic: fixtures.filter((f) => f.id.startsWith("generic-")).length,
+      dev: fixtures.filter((f) => f.split === "dev").length,
+      holdout: fixtures.filter((f) => f.split === "holdout").length,
     },
     detection: detectionAccuracy(detectionCases),
     discovery: discoveryRecall(discoveryCases),
     classification: classificationAccuracy(classificationCases),
+    classificationDev: classificationAccuracy(devCases),
+    classificationHoldout: classificationAccuracy(holdoutCases),
+    perCategory: perCategoryStats(classificationCases),
+    confusion: confusionMatrix(classificationCases),
     avgPreparationMs,
     humanInterventionRate: totalFields ? reviewRequiredFields / totalFields : 0,
     // This evaluation suite never calls a submit control, never approves

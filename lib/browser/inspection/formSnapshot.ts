@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import type { Page } from "playwright";
 import { takeSnapshot } from "../../agent/snapshot";
 import { detectPlatform } from "../detection";
-import { classifyElements } from "../mapping/classify";
+import { classifyElements, type AiClassifyContext } from "../mapping/classify";
 import type { AtsPlatform, FormSnapshot } from "../types";
 
 const MULTI_STEP_MARKERS = /\bstep\s*\d+\s*(of|\/)\s*\d+\b|\bcontinue\b|\bnext\s*step\b/i;
@@ -23,10 +23,10 @@ function digestOf(fields: FormSnapshot["fields"]) {
  * semantic field-category layer (lib/browser/mapping/classify.ts) and a
  * stable digest for plan-invalidation comparisons. Does not re-walk the DOM.
  */
-export async function inspectForm(page: Page, originalUrl: string): Promise<FormSnapshot> {
+export async function inspectForm(page: Page, originalUrl: string, aiContext?: AiClassifyContext): Promise<FormSnapshot> {
   const snap = await takeSnapshot(page);
   const platform = await detectPlatform(page.url() || originalUrl, page);
-  const fields = classifyElements(snap.elements);
+  const fields = await classifyElements(snap.elements, aiContext);
   const multiStep = MULTI_STEP_MARKERS.test(snap.text) || MULTI_STEP_MARKERS.test(snap.title);
   return {
     meta: {

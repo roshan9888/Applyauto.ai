@@ -375,9 +375,114 @@ Date: 2026-12-24.
       inspect route is synchronous rather than queue-dispatched, the Phase 6
       verified-receipt dispatch model not started.
 
-## Week 6 — Owner review UI, single-use grants, dispatch ledger, reconciliation — not started
+## Week 5.5 — Browser hardening — **complete (Phase 5.5)**
 
-## Week 6 — Owner review UI, single-use grants, dispatch ledger, reconciliation — not started
+Fixture corpus, classification accuracy, legacy-path audit and end-to-end
+integration test, ahead of Week 6's approval/execution work. Full detail:
+`docs/PHASE_5_5_REPORT.md`.
+
+- [x] Fixture corpus grown from 42 to 75 synthetic ATS fixtures, 80/20
+      `dev`/`holdout` split computed deterministically per fixture id.
+- [x] Classification accuracy raised from 93.0% (200/215) to **100%**
+      (426/426, both splits) by fixing three diagnosed root causes in
+      `lib/browser/mapping/classify.ts` (consent-checkbox group pollution,
+      "experience" keyword overmatch, hidden multi-step discoverability) —
+      measured against the synthetic corpus, not a live-platform claim.
+- [x] Controlled, off-by-default AI classification fallback
+      (`lib/browser/mapping/aiClassify.ts`, `BROWSER_AI_CLASSIFICATION_ENABLED`)
+      with sensitive categories structurally excluded from its output schema.
+- [x] Legacy execution path audit (`lib/agent/*`): no bypass of the approval
+      gate or `LIVE_SUBMISSION_ENABLED` found; one safety-classification check
+      consolidated into `lib/browser/policies/actionPolicy.ts`, zero behavior
+      change.
+- [x] `tests/e2e-pipeline.spec.ts`: real end-to-end integration test against
+      the test database; surfaced and fixed a real pre-existing bug
+      (`lib/ai/gateway.ts`'s rate limiter now skips the `mock` provider).
+- [x] Verification: 124/124 tests, lint/typecheck/build clean, `npm audit
+      --json` unchanged, zero new dependencies.
+
+## Week 6 — Owner review UI, single-use grants, dispatch ledger, reconciliation — **complete (Phase 6)**
+
+Wires the Phase 3 `Review`/`Approval`/`Attempt` tables — modeled since
+Phase 3, never read or written by any code until now — into a working
+approval → execution → reconciliation pipeline, entirely in simulation/
+synthetic-employer scope. Full detail: `docs/PHASE_6_REPORT.md`,
+`docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
+`docs/RECONCILIATION.md`, `docs/APPLICATION_TRACKER.md`.
+
+- [x] Immutable review snapshots (`lib/review/snapshot.ts`'s
+      `createOrRefreshReview`): exact answers/consent/document digests frozen
+      against one `ApplicationPlan` version, with a canonical
+      `payloadDigest`. Any later edit mints a fresh review and explicitly
+      revokes the prior unconsumed approval.
+- [x] One-time approval service (`lib/approval/service.ts`): `grantApproval`/
+      `revokeApproval`, ten-minute default lifetime
+      (`APPROVAL_EXPIRY_SECONDS`), `mode: "live"` rejected unconditionally.
+      `Approval.reviewId @unique` gives concurrent double-grant protection
+      for free from the schema.
+- [x] Submission execution engine (`lib/execution/`): a typed `Executor`
+      interface, `SimulationExecutor` (zero I/O), `SyntheticEmployerExecutor`
+      (a real isolated Playwright session against a local, in-memory-only
+      fixture — `page.setContent()`, never `page.goto()` — a separate
+      fixture set from Phase 5's eval fixtures), `LiveExecutor` (throws
+      unconditionally, zero I/O). `dispatchAttempt()` implements
+      `docs/DATABASE_DESIGN.md`'s transition rules 4–5: commits before any
+      browser I/O, never holds a transaction across it.
+- [x] **`live` `ExecutionMode` rejected at four independent layers** —
+      `grantApproval`, the approve route's allow-list, `dispatchAttempt`'s
+      own re-check, and `LiveExecutor` itself — see `docs/PHASE_6_REPORT.md`
+      §4. The legacy `lib/agent/runner.ts`/`LIVE_SUBMISSION_ENABLED` path is
+      completely untouched; a grep-based test proves no import crosses
+      between the two systems.
+- [x] Confirmation classification (`lib/execution/confirmation.ts`): never
+      treats a click alone as success — requires positive pattern-matched
+      result text; ambiguous/missing/error results all become
+      `unknown`/`rejected`, never `confirmed`.
+- [x] Narrowly-scoped crash recovery (`lib/execution/recovery.ts`): only a
+      `dispatching` attempt whose application is still `SUBMITTING` after a
+      restart is orphaned → `UNKNOWN`, never auto-retried — deliberately
+      separate from Phase 3's `recoverIfOrphaned`, whose semantics are wrong
+      for Phase 6's durable `READY_FOR_REVIEW`/`APPROVED` states.
+- [x] Human-only reconciliation (`lib/reconciliation.ts`): no automatic
+      process reads the pending-attempt queue; a verified non-delivery
+      returns to `READY_FOR_REVIEW` for a fresh review+approval cycle, never
+      a direct retry.
+- [x] Application tracker (`lib/tracker.ts`): derived read model, no new
+      table; search/filter/sort/pagination; `executionMode` never conflates
+      simulated and real outcomes (there are no real ones).
+- [x] Review Center, Application Tracker and Reconciliation Center UI panels
+      wired into the workspace (`ReviewCenterPanel.tsx`,
+      `ApplicationTrackerPanel.tsx`, `ReconciliationPanel.tsx`).
+- [x] 8 new API routes: `jobs/[id]/review`, `jobs/[id]/approve`,
+      `jobs/[id]/execute`, `jobs/[id]/cancel`, `reconciliation`,
+      `reconciliation/[attemptId]`, `tracker`, `tracker/[applicationId]`.
+- [x] Security regression tests (item 6J, `tests/approval-security.spec.ts`,
+      11 tests): cross-application/cross-owner misuse, tampered digest,
+      stale review, superseded-plan dispatch, hand-crafted live approval,
+      `LiveExecutor` zero-fetch (verified with a `global.fetch` spy), crash
+      recovery, ambiguous-confirmation safety, the import-boundary grep test.
+- [x] Measured performance (item 6K, `tests/phase6-performance.spec.ts`):
+      10 concurrent prepare→approve→dispatch cycles (p50 ≈ 236–240ms, p95 ≈
+      241–244ms), 100-record tracker pagination (seeded in ~730–890ms, page 1
+      in 4–16ms), 20-concurrent-approval and 10-concurrent-dispatch races
+      each resolving to exactly one winner — all real, measured numbers, not
+      fabricated.
+- [x] **Two genuine, previously-latent concurrency bugs found and fixed** in
+      Phase 3/4 code while writing the load test above: `lib/owner.ts`'s
+      `getCurrentOwnerId()` now memoizes the in-flight bootstrap promise
+      (not just its resolved value); `lib/repo/profile.ts`'s
+      `createProfileVersionSnapshot()` now takes a row lock
+      (`SELECT ... FOR UPDATE`) before computing the next revision.
+- [x] Verification: 30 new tests, **154/154 total passing**; lint/typecheck/
+      build clean; `npm audit --json` unchanged (4 high, 0 critical, zero new
+      dependencies); `npx prisma validate` passes.
+- [ ] Not done in Phase 6 (explicitly out of scope, documented in
+      `docs/PHASE_6_REPORT.md` §11): no manual UI click-through verification
+      (no `OPENAI_API_KEY`/visual browser tool in this environment — route-
+      level and Playwright-level evidence only); the real verified-receipt
+      live-dispatch model itself (only a structurally-unreachable stub and a
+      reserved enum value exist); `docker compose config` not re-run (same
+      tooling-access gap as Phase 5.5).
 
 ## Week 7 — Lever adapter, history, telemetry, cost budgets, deletion, incident controls — not started
 

@@ -9,9 +9,24 @@ import { prisma } from "./db";
  * migration.
  */
 let cachedOwnerId: string | null = null;
+// Caches the in-flight bootstrap promise itself, not just its resolved
+// value — found necessary under Phase 6's concurrent-load testing
+// (tests/phase6-performance.spec.ts): N calls racing in before
+// `cachedOwnerId` is set each independently upserted the same `authSubject`,
+// and lost the race on the unique constraint. Memoizing the promise means
+// every concurrent first caller in this process awaits the same single
+// upsert instead of starting their own.
+let inFlight: Promise<string> | null = null;
 
 export async function getCurrentOwnerId(): Promise<string> {
   if (cachedOwnerId) return cachedOwnerId;
+  inFlight ??= bootstrapOwner().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+async function bootstrapOwner(): Promise<string> {
   const authSubject = process.env.APP_OWNER_SUBJECT?.trim() || "local-candidate";
   const user = await prisma.user.upsert({
     where: { authSubject },

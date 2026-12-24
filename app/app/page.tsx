@@ -5,7 +5,9 @@ import type { ApplicationRun, Job, Profile, ResumeVersion } from "@/lib/types";
 import { api, errorText } from "./_components/api";
 import { AddJobsPanel } from "./_components/AddJobsPanel";
 import { AiStatusPanel } from "./_components/AiStatusPanel";
+import { ApplicationTrackerPanel } from "./_components/ApplicationTrackerPanel";
 import { History } from "./_components/History";
+import { ReconciliationPanel } from "./_components/ReconciliationPanel";
 import { JobList } from "./_components/JobList";
 import { JobPanel } from "./_components/JobPanel";
 import { ResumePanel } from "./_components/ResumePanel";
@@ -63,7 +65,7 @@ export default function Workspace() {
           ApplyPilot AI
         </Link>
         <nav className="hidden items-center gap-1 text-sm text-muted md:flex" aria-label="Workspace">
-          {[["add", "Add jobs"], ["resume", "Resume"], ["jobs", "Job queue"], ["history", "History"]].map(([id, label]) => (
+          {[["add", "Add jobs"], ["resume", "Resume"], ["jobs", "Job queue"], ["history", "History"], ["tracker", "Tracker"]].map(([id, label]) => (
             <a key={id} href={`#${id}`} className="rounded-lg px-3 py-1.5 hover:bg-black/[.04] hover:text-ink">{label}</a>
           ))}
         </nav>
@@ -93,6 +95,8 @@ export default function Workspace() {
       <ResumePanel profile={profile} versions={data?.versions ?? []} onChange={loadProfile} />
 
       <AiStatusPanel />
+
+      <ReconciliationPanel />
 
       {shownRun && (
         <div className="mt-6">
@@ -159,6 +163,8 @@ export default function Workspace() {
           }}
         />
       </div>
+
+      <ApplicationTrackerPanel />
     </main>
   );
 }

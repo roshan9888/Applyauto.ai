@@ -49,6 +49,7 @@ Applying for jobs is the same loop over and over: paste a job you found, tweak y
 | 🔎 **Inspection & plan preview** | Opens an isolated browser session against the real posting, detects the ATS platform, classifies every field (~30 categories) and proposes answers from your verified facts and preferences — read-only. Shows the full plan, missing information and any validation issues before anything is filled. |
 | 🙋 **Human in the loop** | Asks for missing facts (and remembers your answers), pauses for sign-ins and CAPTCHAs, and waits for your explicit **Approve & submit** on every single application. |
 | 🛡️ **Guardrails in code** | Submit gate checked by two independent signals (not button wording alone), approval invalidated if the form changes after review, demographic "decline" enforcement, URL allow-list, retry and token caps, and a factual-validation layer that blocks an unsupported or contradictory claim from reaching review. |
+| ✅ **Review Center & tracker** | A frozen, tamper-evident snapshot of exactly what you're approving (answers, consent choices, document digests), a one-time approval grant, and an application tracker with a reconciliation queue for anything whose outcome came back uncertain. **Every execution here is simulated, or run against a local synthetic-employer fixture — never a real employer.** Real submission still only ever happens through the separate, approval-gated browser agent above. |
 
 ## Screenshots
 
@@ -122,6 +123,8 @@ All settings are environment variables in `.env.local`:
 | `LIVE_SUBMISSION_ENABLED` | `false` | Second, independent kill switch in front of the approval gate — leave this `false` until the verified-receipt dispatch model exists (Phase 6). |
 | `BROWSER_SESSION_TIMEOUT_MS` | `120000` | Idle timeout for an isolated browser-inspection session. |
 | `BROWSER_MAX_CONCURRENT_SESSIONS` | `3` | Concurrency cap on isolated browser-inspection sessions. |
+| `BROWSER_AI_CLASSIFICATION_ENABLED` | `false` | Controlled, opt-in AI fallback for form fields the deterministic classifier leaves unresolved. Sensitive categories (demographic/consent/work-authorization/sponsorship) can never come from it. |
+| `APPROVAL_EXPIRY_SECONDS` | `600` | How long a granted Review Center approval stays valid before execution must be re-authorized. |
 | `AI_PROVIDER_DEFAULT` | `openai` | Which LLM provider (`openai`/`anthropic`/`ollama`/`mock`) each AI task uses by default; override per task with `AI_PROVIDER_<TASK>`. |
 | `ANTHROPIC_API_KEY` / `OLLAMA_BASE_URL` | — / `http://127.0.0.1:11434` | Only needed if a task is configured to use that provider — see `docs/LLM_PROVIDERS.md`. |
 | `AI_PRICING_JSON` | — | Per-model USD pricing for cost estimates — unset means $0/unknown, never an invented figure. |
@@ -143,7 +146,7 @@ docker compose up -d postgres redis   # required for npm run dev and npm test
 npm run dev          # http://127.0.0.1:3000
 npm run check        # lint + typecheck + tests
 npm run build        # production build
-npm test             # 117 Playwright tests (no API key needed — the AI engine runs on a mock provider in tests)
+npm test             # 154 Playwright tests (no API key needed — the AI engine runs on a mock provider in tests)
 ```
 
 `GET /api/health` is a plain liveness check; `GET /api/ready` reports database/Redis
@@ -152,7 +155,7 @@ transitions and AI provider health (`503` if the database or Redis is unreachabl
 `GET /api/ai/health` and `GET /api/ai/cost-summary` report AI provider/model
 configuration and a rolling cost summary (never an API key).
 
-The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, the approval gate, PostgreSQL CRUD/foreign-key integrity, the workflow state machine (including crash recovery), BullMQ queue mechanics (retry, dead-letter, cancellation), Postgres/Redis outage resilience, JSON→Postgres migration idempotency, the AI intelligence engine (provider gateway, job matching, evidence retrieval, factual validation, screening answers, end-to-end pipeline orchestration, and a deterministic evaluation suite), and the browser automation engine (ATS platform detection, form inspection and digesting, session isolation, field classification/answer mapping, plan versioning, fixture-mode filling and a synthetic-fixture evaluation suite) — all against an isolated test database and Redis logical DB, with no live network calls and no OpenAI key required.
+The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, the approval gate, PostgreSQL CRUD/foreign-key integrity, the workflow state machine (including crash recovery), BullMQ queue mechanics (retry, dead-letter, cancellation), Postgres/Redis outage resilience, JSON→Postgres migration idempotency, the AI intelligence engine (provider gateway, job matching, evidence retrieval, factual validation, screening answers, end-to-end pipeline orchestration, and a deterministic evaluation suite), the browser automation engine (ATS platform detection, form inspection and digesting, session isolation, field classification/answer mapping, plan versioning, fixture-mode filling and a synthetic-fixture evaluation suite against a 75-fixture corpus), a full manual-URL-to-review-readiness end-to-end integration test, and the review/approval/execution/reconciliation pipeline (one-time approval grants, dispatch against simulated and local synthetic-employer executors, confirmation classification, crash recovery, reconciliation, a security-regression suite, and measured concurrency/latency) — all against an isolated test database and Redis logical DB, with no live network calls and no OpenAI key required.
 
 CI (`.github/workflows/`) runs on every push and pull request to `main`:
 
@@ -173,6 +176,11 @@ lib/ai          AI intelligence engine: provider gateway, job analysis, matching
 lib/browser     browser automation engine: isolated sessions, ATS detection, form
                 inspection, field classification/answer mapping, action policy,
                 application plan, telemetry, synthetic ATS fixtures + evaluation
+lib/review      immutable review snapshots (one-time-approvable, tamper-evident)
+lib/approval    one-time approval grants (simulated/synthetic-employer only)
+lib/execution   submission execution engine: simulated/synthetic-employer/disabled-live
+                executors, dispatch, confirmation classification, crash recovery
+lib/reconciliation.ts, lib/tracker.ts   human-only outcome reconciliation; application tracker
 lib/workflow    typed, database-backed application state machine
 lib/queue       Redis/BullMQ background queues, transactional outbox, worker
 lib/repo        transactional repository layer (import acceptance, profile versioning)
@@ -180,11 +188,13 @@ prisma/         schema, migrations, seed
 scripts/        JSON→Postgres migration script
 public/landing  landing page
 tests/          form-engine, import-ledger, approval-gate, database, workflow, queue,
-                resilience, migration, AI-engine and browser-automation tests
+                resilience, migration, AI-engine, browser-automation, end-to-end
+                integration, and review/approval/execution/reconciliation tests
 video/          Remotion source of the demo video (out of scope, see CLAUDE.md)
 docs/           review packet, architecture, AI architecture/providers/evaluation/prompts,
-                screenshots, media, SBOM/audit snapshots, phase reports, local-development
-                and database-migration guides
+                browser automation/safety/evaluation, approval/submission/reconciliation/
+                tracker architecture, screenshots, media, SBOM/audit snapshots, phase
+                reports, local-development and database-migration guides
 ```
 
 ## Contributing

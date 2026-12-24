@@ -1,6 +1,10 @@
 import { prisma } from "../db";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getProfile } from "../store";
+
+function isUniqueConstraintError(err: unknown): err is Prisma.PrismaClientKnownRequestError {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
+}
 
 /**
  * Takes an immutable, evidenced snapshot of the live CandidateProfile
@@ -17,7 +21,27 @@ export async function createProfileVersionSnapshot(ownerId: string) {
   if (!profile.resume) throw new Error("Cannot snapshot a profile with no resume uploaded yet.");
   const resume = profile.resume;
 
+  const MAX_ATTEMPTS = 5;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await createVersionOnce(ownerId, profile, resume);
+    } catch (err) {
+      // Concurrent snapshot creation for the same profile can race on
+      // revision = MAX(revision)+1; retry with a freshly-read revision
+      // rather than letting one caller fail outright.
+      if (!isUniqueConstraintError(err) || attempt === MAX_ATTEMPTS) throw err;
+    }
+  }
+  throw new Error("unreachable");
+}
+
+async function createVersionOnce(ownerId: string, profile: Awaited<ReturnType<typeof getProfile>>, resume: NonNullable<Awaited<ReturnType<typeof getProfile>>["resume"]>) {
   return prisma.$transaction(async (tx) => {
+    // Lock the profile row for the duration of the transaction so concurrent
+    // snapshot requests for the same owner serialize instead of racing on
+    // revision = MAX(revision)+1 (the retry in createProfileVersionSnapshot
+    // is defense-in-depth, not the primary guard).
+    await tx.$queryRaw`SELECT id FROM candidate_profiles WHERE "ownerId" = ${ownerId} FOR UPDATE`;
     const candidateProfile = await tx.candidateProfile.findUniqueOrThrow({ where: { ownerId } });
     const lastRevision = await tx.profileVersion.findFirst({
       where: { profileId: candidateProfile.id },

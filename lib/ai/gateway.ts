@@ -98,7 +98,12 @@ async function callWithRetries<S extends z.ZodTypeAny>(
   for (;;) {
     attempt++;
     const startedAt = Date.now();
-    await rateLimiterFor(params.providerName).acquire(params.signal);
+    // The mock provider never calls a real external API, so there is nothing for a rate
+    // limit to protect — skipping it here avoids a shared, process-wide limiter artificially
+    // stalling later tests once the whole suite's mock-provider call volume crosses the
+    // configured RPM within a trailing 60s window (found via tests/e2e-pipeline.spec.ts
+    // timing out only when run as part of the full suite, never in isolation).
+    if (params.providerName !== "mock") await rateLimiterFor(params.providerName).acquire(params.signal);
     try {
       const result = await provider.generateStructured({
         schema: params.schema,

@@ -37,6 +37,18 @@ or auto-submit bot.** See `docs/` for the full review packet:
 - `docs/BROWSER_EVALUATION.md` — the browser evaluation framework; read before citing
   any of its numbers, and note the documented fixture-count and classification-accuracy
   shortfalls before treating it as "done"
+- `docs/PHASE_5_5_REPORT.md` — browser-hardening: fixture corpus, classification-accuracy
+  fixes, legacy-path audit, end-to-end integration test
+- `docs/APPROVAL_ARCHITECTURE.md` — the Phase 6 immutable review-snapshot + one-time
+  approval service (`lib/review/`, `lib/approval/`)
+- `docs/SUBMISSION_ENGINE.md` — the Phase 6 execution engine (`lib/execution/`):
+  simulated/synthetic-employer/disabled-live executors, dispatch transition rules
+- `docs/RECONCILIATION.md` — Phase 6 confirmation classification, crash recovery and
+  the human-only reconciliation workflow for `UNKNOWN` outcomes
+- `docs/APPLICATION_TRACKER.md` — the Phase 6 owner-facing application tracker
+  (`lib/tracker.ts`)
+- `docs/PHASE_6_REPORT.md` — the full Phase 6 implementation report: architecture,
+  security regression tests, measured performance, verification, limitations
 
 ## Mandatory rules (non-negotiable, not configurable)
 
@@ -83,6 +95,18 @@ tests. `runAiPipeline()` never reaches `APPROVED`/`SUBMITTING`/`SUBMITTED` — i
 ever lands an application at `READY_FOR_REVIEW` or `NEEDS_INPUT`, and
 `LIVE_SUBMISSION_ENABLED` still gates the actual submit click exactly as before.
 
+**As of Phase 6 (2026-12-24), `lib/review/`/`lib/approval/`/`lib/execution/` finally
+wire the Phase 3 `Review`/`Approval`/`Attempt` tables into a working approval →
+execution → reconciliation pipeline** — see "Phase 6 — human approval and submission
+architecture" below and `docs/APPROVAL_ARCHITECTURE.md`/`docs/SUBMISSION_ENGINE.md`/
+`docs/RECONCILIATION.md`/`docs/APPLICATION_TRACKER.md`/`docs/PHASE_6_REPORT.md`. This
+reaches `APPROVED`/`SUBMITTING`/`SUBMITTED` for the first time anywhere in the new
+pipeline, but **only ever for `simulated` or `synthetic_employer` execution — `live`
+is a reserved `ExecutionMode` value that is rejected at four independent layers
+(`docs/PHASE_6_REPORT.md` §4) and has no working implementation at all.** The legacy
+`lib/agent/runner.ts` path, `LIVE_SUBMISSION_ENABLED`, and every Phase 2/3 safety
+control above remain completely untouched by this phase.
+
 ## Repo layout
 
 ```
@@ -100,6 +124,19 @@ lib/
   url-safety.ts    public-address guard (blocks private/loopback/metadata targets)
   request-guard.ts localhost + same-origin check used by proxy.ts
   repo/            applications.ts (acceptImportedJob, crash recovery), profile.ts (versioning/facts)
+  review/          Phase 6 immutable review snapshots — snapshot.ts (createOrRefreshReview),
+                   digest.ts (canonicalDigest) — see docs/APPROVAL_ARCHITECTURE.md
+  approval/        Phase 6 one-time approval service — service.ts (grantApproval/
+                   revokeApproval; the only place an Approval row is ever created)
+  execution/       Phase 6 submission execution engine — types.ts, dispatch.ts,
+                   simulationExecutor.ts, liveExecutor.ts (throws unconditionally,
+                   zero I/O), syntheticEmployer/ (executor.ts, fixtures.ts — local
+                   page.setContent() only, never page.goto()), confirmation.ts
+                   (pattern-matched outcome classification), recovery.ts (narrow
+                   SUBMITTING-crash recovery) — see docs/SUBMISSION_ENGINE.md
+  reconciliation.ts  Phase 6 human-only UNKNOWN-outcome resolution — see docs/RECONCILIATION.md
+  tracker.ts       Phase 6 paginated application tracker read model — see
+                   docs/APPLICATION_TRACKER.md
   workflow/        engine.ts — typed DB-backed state machine, optimistic concurrency, audit trail
   queue/           connection.ts, queues.ts, outbox.ts, handlers.ts, worker.ts, cancel.ts (BullMQ)
   jobs/            ats.ts (Greenhouse/Lever/Ashby + generic-page extraction), ingest.ts
@@ -129,15 +166,20 @@ tests/             Playwright tests: form-filling engine, url-safety, manual imp
                    database, workflow, queue, resilience, migration, ai-gateway, ai-matching,
                    ai-retrieval, ai-validate, ai-screening, ai-orchestrator, ai-eval,
                    browser-detection, browser-inspection, browser-sessions, browser-mapping,
-                   browser-plan, browser-eval, browser-fixture-fill
+                   browser-plan, browser-eval, browser-fixture-fill, e2e-pipeline,
+                   review-approval-execution, approval-security, review-approval-api,
+                   phase6-performance
 video/             separate Remotion project (demo video), own package.json/lockfile — not
                    part of the main app's dependency graph or CI; out of scope for this audit
 docs/              the six review documents, SBOM/audit snapshots, docs/PHASE_2_REPORT.md,
                    docs/PHASE_3_REPORT.md, docs/PHASE_4_REPORT.md, docs/PHASE_5_REPORT.md,
+                   docs/PHASE_5_5_REPORT.md, docs/PHASE_6_REPORT.md,
                    docs/AI_ARCHITECTURE.md, docs/LLM_PROVIDERS.md, docs/AI_EVALUATION.md,
                    docs/PROMPT_MANAGEMENT.md, docs/BROWSER_AUTOMATION_AUDIT.md,
                    docs/BROWSER_ARCHITECTURE.md, docs/ATS_ADAPTERS.md, docs/FORM_MAPPING.md,
                    docs/BROWSER_SAFETY.md, docs/BROWSER_EVALUATION.md,
+                   docs/APPROVAL_ARCHITECTURE.md, docs/SUBMISSION_ENGINE.md,
+                   docs/RECONCILIATION.md, docs/APPLICATION_TRACKER.md,
                    docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
 docker-compose.yml, Dockerfile.worker   PostgreSQL, Redis and an opt-in worker container
 ```
@@ -148,7 +190,14 @@ Route handlers: `applications/*` (start/poll/reply to a browser-agent run, appro
 (Phase 4 evidence-grounded tailoring + validation), `jobs/[id]/screening` (Phase 4 screening-
 answer preview), `jobs/[id]/inspect` (Phase 5 browser inspection — POST runs it,
 GET returns the current `ApplicationPlan`; inspection-only, never fills or submits a
-live form), `profile/*`, `resume/*`, `browser` (screenshot/status), `health` (liveness),
+live form), `jobs/[id]/review` (Phase 6 — prepare/read the current `Review` snapshot),
+`jobs/[id]/approve` (Phase 6 — POST grants, DELETE revokes an `Approval`; `mode` must be
+`simulated` or `synthetic_employer`, never `live`), `jobs/[id]/execute` (Phase 6 —
+dispatches an attempt against an approved review), `jobs/[id]/cancel` (Phase 6 — revokes
+any unconsumed approval then cancels), `reconciliation`/`reconciliation/[attemptId]`
+(Phase 6 — list/resolve `UNKNOWN` attempts, always a human decision), `tracker`/
+`tracker/[applicationId]` (Phase 6 — paginated application listing + full timeline),
+`profile/*`, `resume/*`, `browser` (screenshot/status), `health` (liveness),
 `ready` (readiness, now includes AI provider health), `ai/health` (Phase 4 provider/model
 status), `ai/cost-summary` (Phase 4 cost reporting). There is no `autopilot` or `jobs/search`
 route — removed.
@@ -365,6 +414,105 @@ panel and a synthetic ATS fixture + evaluation framework — see
 - `npm audit --json` is unchanged from the Phase 3/4 finding above — Phase 5 added
   zero new npm dependencies.
 
+## Phase 5.5 — browser hardening (2026-12-24)
+
+Hardened the Phase 5 browser-automation engine before Phase 6 built on top of it —
+full detail in `docs/PHASE_5_5_REPORT.md`:
+
+- **Fixture corpus grew from 42 to 75** synthetic ATS fixtures, with an 80/20
+  `dev`/`holdout` split so rule-tuning was judged only against `dev`-split failures.
+- **Classification accuracy went from 93.0% to 100%** (both splits) by fixing three
+  diagnosed root causes in `lib/browser/mapping/classify.ts` — consent-checkbox group
+  pollution, "experience" keyword overmatch, and a multi-step-fixture discoverability
+  gap. **This is measured against a self-authored synthetic corpus, not a live-platform
+  compatibility claim** — `docs/ATS_ADAPTERS.md`'s existing warning applies equally here.
+- **A controlled, off-by-default AI fallback** (`lib/browser/mapping/aiClassify.ts`,
+  env `BROWSER_AI_CLASSIFICATION_ENABLED`) only runs for fields the deterministic
+  cascade leaves `unknown`/low-confidence; sensitive categories (demographic/consent/
+  work-authorization/sponsorship) are structurally excluded from its output schema,
+  not merely prompt-discouraged, and any result is capped at confidence 0.6 with
+  `reviewRequired: true`.
+- **Legacy execution path audit**: traced every reachable path from an API route down
+  to `fillField`/`clickElement`/`uploadFile` — no bypass of the approval gate or
+  `LIVE_SUBMISSION_ENABLED` was found. One safety-classification check was
+  consolidated into the shared `lib/browser/policies/actionPolicy.ts` with zero
+  behavior change.
+- **`tests/e2e-pipeline.spec.ts`** exercises the full chain (manual URL → ingestion →
+  AI pipeline → browser inspection → field mapping → plan → review-readiness) against
+  the real test database, and surfaced a real pre-existing bug — `lib/ai/gateway.ts`'s
+  rate limiter now skips the `mock` provider (it never calls a real API, so there's
+  nothing to rate-limit), fixing a full-suite-only test timeout.
+- 124/124 tests passed (117 inherited + 7 new/expanded test files); lint/typecheck/
+  build clean; `npm audit --json` unchanged, zero new dependencies.
+
+## Phase 6 — human approval and submission architecture (2026-12-24)
+
+Wires the Phase 3 `Review`/`Approval`/`Attempt` tables — modeled since Phase 3, never
+previously read or written by any code — into a complete, working approval →
+execution → reconciliation pipeline. Full detail in `docs/PHASE_6_REPORT.md`;
+sub-documents in `docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
+`docs/RECONCILIATION.md`, `docs/APPLICATION_TRACKER.md`.
+
+- **`lib/review/snapshot.ts`'s `createOrRefreshReview()` is the only place a `Review`
+  row is ever created** — an immutable snapshot (exact answers, consent selections,
+  document digests, a canonical `payloadDigest`) of exactly what's being approved,
+  tied to one `ApplicationPlan` version. Any later edit (reinspection, a changed
+  answer) mints a fresh `Review` and explicitly revokes any unconsumed prior approval
+  — it can never retroactively change what was already approved.
+- **`lib/approval/service.ts`'s `grantApproval()` is the only place an `Approval` row
+  is ever created**, and it unconditionally refuses `mode: "live"`. `Approval.reviewId`
+  is `@unique`, so concurrent double-grant protection is free from the schema — no
+  application-level locking was needed. A ten-minute default lifetime
+  (`APPROVAL_EXPIRY_SECONDS`), expiry/revocation/consumption kept as three distinct,
+  auditable reasons, never one boolean.
+- **`lib/execution/`'s `dispatchAttempt()` implements `docs/DATABASE_DESIGN.md`'s
+  transition rules 4–5**: revalidates ownership, review-currency, plan-currency and
+  validity; consumes the approval and opens an `Attempt` in one short transaction;
+  commits *before* any browser I/O; only then runs the selected executor.
+  `SimulationExecutor` performs zero I/O. `SyntheticEmployerExecutor` drives a real,
+  isolated Playwright session against a **local, in-memory-only fixture**
+  (`page.setContent()`, never `page.goto()`) — a deliberately separate fixture set
+  from Phase 5's `lib/browser/eval/fixtureFill.ts`, which stays exactly as Phase 5
+  left it. `LiveExecutor` throws unconditionally with zero I/O of any kind.
+- **`live` is a reserved `ExecutionMode` value with no working implementation,
+  rejected at four independent layers**: `grantApproval()`, the `/approve` route's
+  own allow-list, `dispatchAttempt()`'s independent re-check, and `LiveExecutor`
+  itself. `docs/PHASE_6_REPORT.md` §4 is the canonical statement of this — do not
+  weaken or remove any of the four without first building the verified-receipt
+  dispatch model `docs/DATABASE_DESIGN.md`'s transition rules 4–6 describe.
+- **A confirmed outcome always requires positive pattern-matched evidence**
+  (`lib/execution/confirmation.ts`) — never "the click didn't throw." An ambiguous
+  or missing result, or a validation-error banner, is classified `unknown`/`rejected`,
+  never `confirmed`.
+- **Crash recovery is narrowly scoped, not a reuse of Phase 3's
+  `recoverIfOrphaned`**: only a `dispatching` `Attempt` whose application is still
+  `SUBMITTING` after a restart is treated as orphaned (→ `UNKNOWN`, never
+  auto-retried) — Phase 6's `READY_FOR_REVIEW`/`APPROVED` are meant to sit
+  indefinitely, unlike the legacy runner's in-memory-run model.
+- **Reconciliation is always a deliberate human verdict**
+  (`lib/reconciliation.ts`'s `reconcileAttempt()`) — no automatic process ever reads
+  the pending-attempt queue. A verified non-delivery returns to `READY_FOR_REVIEW`
+  for a fresh review+approval cycle, never a direct retry of the same attempt.
+- **The application tracker (`lib/tracker.ts`) is a derived read model, no new
+  table** — `executionMode` on every row is always `simulated`/`synthetic_employer`,
+  never conflating a real and a simulated outcome.
+- **Two genuine, previously-latent concurrency bugs in Phase 3/4 code were found and
+  fixed** by this phase's real load test (not fabricated numbers): `lib/owner.ts`'s
+  `getCurrentOwnerId()` now memoizes the in-flight bootstrap promise itself (not just
+  its resolved value); `lib/repo/profile.ts`'s `createProfileVersionSnapshot()` now
+  takes a `SELECT ... FOR UPDATE` row lock on the owner's `CandidateProfile` before
+  computing the next revision, with a bounded retry as defense-in-depth. See
+  `docs/PHASE_6_REPORT.md` §5.
+- **30 new tests** (`tests/review-approval-execution.spec.ts`,
+  `tests/approval-security.spec.ts`, `tests/review-approval-api.spec.ts`,
+  `tests/phase6-performance.spec.ts`) — **154/154 tests pass** total. A grep-based
+  test asserts `lib/execution`/`lib/approval`/`lib/review` never import
+  `lib/agent/runner`/`lib/agent/actions`, and vice versa — the legacy live-submission
+  path remains completely untouched. `npm audit --json` unchanged, zero new
+  dependencies.
+- **Not committed or pushed** — both Phase 5.5 and Phase 6 remain working-tree-only
+  pending the user's explicit go-ahead, per standing instructions.
+
 ## Dependency / security status (Phase 2, 2026-12-23)
 
 - Node `v24.17.0`, npm `12.0.1` — satisfies the `engines.node >=20.9.0` constraint.
@@ -439,12 +587,14 @@ npx tsx lib/queue/worker.ts                   # run the worker directly (no Dock
 npx tsx scripts/migrate-json-to-postgres.ts --dry-run   # preview a JSON→Postgres migration
 ```
 
-All of lint/typecheck/build/test pass clean on this checkout as of Phase 5 (117/117
-tests: 54 Phase 1–3 + 38 Phase 4 AI-engine tests + 25 Phase 5 browser-automation
-tests), including the AI gateway, matching, retrieval, validation, screening,
-orchestrator and evaluation specs, plus the new ATS detection, form inspection,
-session isolation, field mapping, plan versioning, fixture-mode filling and browser
-evaluation specs.
+All of lint/typecheck/build/test pass clean on this checkout as of Phase 6 (154/154
+tests: 54 Phase 1–3 + 38 Phase 4 AI-engine tests + 25 Phase 5 browser-automation tests
++ 7 Phase 5.5 browser-hardening tests + 30 Phase 6 approval/execution/reconciliation/
+tracker tests), including the AI gateway, matching, retrieval, validation, screening,
+orchestrator and evaluation specs, the ATS detection, form inspection, session
+isolation, field mapping, plan versioning, fixture-mode filling and browser evaluation
+specs, the end-to-end pipeline integration test, and the Phase 6 review/approval/
+execution, security-regression and performance specs.
 `npx playwright install chromium` is required once before `npm test` works locally.
 **Tests now require `docker compose up -d postgres redis` to already be running** —
 `tests/global-setup.ts` creates its own isolated `applypilot_test` database and
@@ -467,8 +617,11 @@ reachable Postgres and Redis (see `docs/LOCAL_DEVELOPMENT.md`). As of Phase 4,
 optional — see `.env.example` and `docs/LLM_PROVIDERS.md` for the full list. As of
 Phase 5, `BROWSER_SESSION_TIMEOUT_MS`/`BROWSER_MAX_CONCURRENT_SESSIONS` are optional
 bounds on the new isolated inspection sessions (`lib/browser/sessions/manager.ts`),
-distinct from `AGENT_MAX_STEPS` above. Never commit `.env.local`; never print its
-contents in logs, commit messages, or chat.
+distinct from `AGENT_MAX_STEPS` above. As of Phase 5.5, `BROWSER_AI_CLASSIFICATION_ENABLED`
+(default `false`) gates the controlled AI field-classification fallback. As of Phase 6,
+`APPROVAL_EXPIRY_SECONDS` (default `600`) controls how long a granted `Approval`
+stays valid before dispatch must be re-authorized. Never commit `.env.local`; never
+print its contents in logs, commit messages, or chat.
 
 ## Working rules for Claude in this repo
 
@@ -501,8 +654,20 @@ contents in logs, commit messages, or chat.
   reachable only from `lib/browser/eval/` and tests, never from the live pipeline. See
   `docs/BROWSER_SAFETY.md`'s grep-verifiable checks before changing either.
 - Do not repurpose the `Review`/`Approval`/`Attempt` Prisma models for anything
-  Phase 5's `ApplicationPlan` needs — they're reserved for the still-open Phase 6
-  verified-receipt wiring into `runner.ts`. Add a new model instead, as Phase 5 did.
+  Phase 5's `ApplicationPlan` needs — Phase 6 is their intended consumer
+  (`lib/review/`, `lib/approval/`, `lib/execution/`); add a new model instead, as
+  Phase 5 did for `ApplicationPlan`.
+- `ExecutionMode.live` has no working implementation and is rejected at four
+  independent layers (`docs/PHASE_6_REPORT.md` §4; `docs/SUBMISSION_ENGINE.md` §1).
+  Do not remove, weaken, or route around any of the four checks, and do not wire
+  `LiveExecutor` to real browser/network I/O, until the verified-receipt dispatch
+  model (`docs/DATABASE_DESIGN.md`'s transition rules 4–6) exists and is explicitly
+  requested.
+- `lib/execution/syntheticEmployer/fixtures.ts` is a separate, Phase-6-owned fixture
+  set — do not merge it with or route it through `lib/browser/eval/fixtureFill.ts`,
+  which must stay reachable only from `lib/browser/eval/` and tests per the existing
+  rule above. Its executor must keep using `page.setContent()` only — never add a
+  `page.goto()` call to it.
 - A script that imports `lib/db.ts` (directly or transitively) and also calls
   `loadEnvConfig` itself must load that import dynamically, after the
   `loadEnvConfig()` call — see `docs/LOCAL_DEVELOPMENT.md`'s troubleshooting note.

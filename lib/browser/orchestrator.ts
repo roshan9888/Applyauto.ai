@@ -1,3 +1,4 @@
+import { config } from "../config";
 import { prisma } from "../db";
 import { logger } from "../log";
 import { getJob, getProfile } from "../store";
@@ -71,7 +72,11 @@ export async function runBrowserInspectionPipeline(params: { applicationId: stri
     await session.page.goto(target, { waitUntil: "domcontentloaded", timeout: 45_000 });
     await session.page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
 
-    const snapshot = await inspectForm(session.page, target);
+    const snapshot = await inspectForm(
+      session.page,
+      target,
+      config.browserAiClassificationEnabled() ? { ownerId: params.ownerId, applicationId: params.applicationId } : undefined,
+    );
     await recordBrowserEvent({
       ownerId: params.ownerId,
       applicationId: params.applicationId,
@@ -137,6 +142,20 @@ export async function runBrowserInspectionPipeline(params: { applicationId: stri
         transitionedTo = result.state;
       } catch (err) {
         logger.warn({ applicationId: params.applicationId, err: String(err) }, "browser inspection could not move workflow to NEEDS_INPUT");
+      }
+    } else if (ready && application.checkpoint.state === "NEEDS_INPUT") {
+      // Re-promote a previously-NEEDS_INPUT application once a reinspection
+      // resolves it (Phase 6's Review Center needs this edge to exist —
+      // without it, the workflow has no way back to READY_FOR_REVIEW except
+      // re-running the AI pipeline). PROCESSING -> READY_FOR_REVIEW is
+      // already a valid edge (see lib/workflow/engine.ts's TRANSITIONS);
+      // NEEDS_INPUT only reaches it via that one-step detour.
+      try {
+        const processing = await transitionWorkflow({ applicationId: params.applicationId, to: "PROCESSING", expectedVersion: application.checkpoint.version, actorType: "system", reason: "re-inspection resolved missing/uncertain fields" });
+        const result = await transitionWorkflow({ applicationId: params.applicationId, to: "READY_FOR_REVIEW", expectedVersion: processing.version, actorType: "system", reason: "form is ready after re-inspection" });
+        transitionedTo = result.state;
+      } catch (err) {
+        logger.warn({ applicationId: params.applicationId, err: String(err) }, "browser inspection could not move workflow back to READY_FOR_REVIEW");
       }
     }
 

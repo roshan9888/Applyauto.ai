@@ -8,6 +8,7 @@ export const AI_TASK_TYPES: AiTaskType[] = [
   "cover_letter",
   "screening_answer",
   "validation",
+  "field_classification",
 ];
 
 const envKey = (task: string) => task.toUpperCase();

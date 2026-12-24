@@ -68,6 +68,82 @@ session never blocks AI-pipeline or ingestion work, exactly as Phase 3/4 kept
 each concern on its own queue. No change to the `work_items`/`outbox`/
 `BackgroundTask` design above.
 
+## Implementation status (Phase 6, 2026-12-24)
+
+The `reviews`/`approvals`/`attempts` tables modeled since Phase 3 — and left
+unused through Phases 3–5 specifically so this phase could consume them — are
+now read and written for the first time, by `lib/review/`, `lib/approval/`
+and `lib/execution/`. Extended additively (new columns only, nothing
+renamed or removed), migrated in
+`prisma/migrations/20261224065521_phase6_approval_execution_engine/`:
+
+- `reviews` gained `owner_id`, `profile_version_id`, `plan_id`+`plan_version`
+  (FK to `application_plans`), and the three snapshot JSON columns this
+  document's logical schema already implied ("Frozen review includes exact
+  answers, consent selections, document digests and posting identity") —
+  `final_answers`, `document_refs`, `consent_selections` — plus
+  `payload_digest`, computed via a canonical (key-sorted) SHA-256.
+- `approvals` gained `mode` (new `ExecutionMode` enum: `simulated` |
+  `synthetic_employer` | `live`, default `simulated`).
+- `attempts` gained `execution_mode`, `evidence` (sanitized confirmation/
+  rejection evidence, never raw page HTML or PII), and
+  `reconciled_at`/`reconciled_by_actor_type`/`reconciliation_notes`.
+
+All three tables were empty in every environment before this phase, so the
+new `NOT NULL` columns applied cleanly with no backfill.
+
+**Transition rules 3–6, implemented as literally proposed:**
+
+- **Rule 3** ("Lock the application during approval. Verify the active
+  owner, current review ID, digest, completeness and state. Create a grant
+  with a proposed ten-minute lifetime, transition to APPROVED and append an
+  event in one transaction. Edits, expiry or cancellation invalidate unused
+  grants.") → `lib/approval/service.ts`'s `grantApproval()`, almost verbatim.
+  "Ten-minute lifetime" is the literal default (`APPROVAL_EXPIRY_SECONDS=600`).
+  "One active grant per review" (the logical-schema table's own constraint
+  description) comes directly from `approvals.review_id` being `@unique` —
+  concurrent double-grant protection needed no extra locking, just that one
+  constraint.
+- **Rule 4** ("Dispatch locks the application and active grant, revalidates
+  the snapshot and conditionally consumes the grant. Insert one attempt and
+  transition to SUBMITTING in the same transaction. Commit before external
+  work. Never hold a database transaction across browser I/O.") →
+  `lib/execution/dispatch.ts`'s `dispatchAttempt()`: one short transaction
+  consumes the approval (an `updateMany` guarded on `consumedAt: null`,
+  zero-rows-affected meaning "already consumed") and creates the `Attempt`
+  + `SUBMITTING` transition + audit event, which commits *before* the
+  executor is ever invoked.
+- **Rule 5** ("Recheck form and target immediately before dispatch. Proven
+  pre-send changes require a fresh review... A matching receipt permits
+  SUBMITTED. Any uncertain send or stale SUBMITTING lease becomes UNKNOWN.
+  Never replay that attempt.") → `dispatchAttempt()`'s plan-currency check
+  (refuses if the current `ApplicationPlan` has moved since approval) plus
+  `lib/execution/confirmation.ts`'s pattern-matched evidence requirement for
+  `SUBMITTED`, plus `lib/execution/recovery.ts`'s narrow crash recovery for a
+  stale `SUBMITTING` lease — all three map to `UNKNOWN`, never silently
+  resolved either way, and nothing anywhere re-dispatches an `UNKNOWN`
+  attempt automatically.
+- **Rule 6** ("Reconcile UNKNOWN against employer evidence. Confirm receipt
+  or record verified non-delivery and require new review and approval.
+  Absence of a receipt alone is inconclusive.") → `lib/reconciliation.ts`'s
+  `reconcileAttempt()`: always a human-supplied verdict; a verified
+  non-delivery returns the application to `READY_FOR_REVIEW`, which (per
+  rule 3's "invalidates unused grants" and `createOrRefreshReview`'s own
+  idempotency rule) forces a fresh `Review` and a fresh `Approval` for any
+  subsequent attempt — never a direct retry of the resolved one.
+
+**What remains exactly as Phase 3 described it, deliberately not changed by
+Phase 6**: "A database transaction cannot guarantee exactly-once delivery to
+an external site" is still true and still the reason `live` is a reserved
+`ExecutionMode` value with no working implementation — see
+`docs/SUBMISSION_ENGINE.md` §1 and `docs/PHASE_6_REPORT.md` §4 for the four
+independent layers that keep it unreachable. The `work_items`/`outbox`/
+`BackgroundTask` design, the `QueueName` enum, and every table from Phases
+3–5 are untouched by this phase.
+
+Full detail: `docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
+`docs/RECONCILIATION.md`, `docs/APPLICATION_TRACKER.md`, `docs/PHASE_6_REPORT.md`.
+
 The [upstream store](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/store.ts) uses files and process-local write coordination. Use PostgreSQL for authorization and work history, private encrypted storage for documents, and Redis only for replaceable work references.
 
 ## Logical schema

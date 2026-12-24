@@ -131,9 +131,12 @@ test.describe("JSON-to-Postgres migration script", () => {
     const migratedResume = await prisma.resumeVersion.findUniqueOrThrow({ where: { id: resumeVersion.id } });
     expect(migratedResume.fileName).toBe(resumeVersion.fileName);
 
-    // No Approval row is ever created by the migration — the old JSON model
-    // never persisted one (approval lived only in an in-memory flag).
-    expect(await prisma.approval.count()).toBe(0);
+    // No Approval row is ever created by the migration for this migrated
+    // application — the old JSON model never persisted one (approval lived
+    // only in an in-memory flag). Scoped to this test's own application
+    // (not a whole-table count) since Phase 6 tests elsewhere in the suite
+    // legitimately create Approval rows of their own.
+    expect(await prisma.approval.count({ where: { review: { applicationId: application.id } } })).toBe(0);
 
     // Originals are never touched.
     const rawJobs = JSON.parse(await fs.readFile(path.join(dataDir, "jobs.json"), "utf8"));
