@@ -109,6 +109,16 @@ async function createVersionOnce(ownerId: string, profile: Awaited<ReturnType<ty
   });
 }
 
+/**
+ * Phase 7 addition (docs/UI_AUDIT.md §4 gap #3) — read-only history of
+ * immutable snapshots for the Candidate Profile page's "version history."
+ * Never updates anything; every version here was already frozen at
+ * creation by createProfileVersionSnapshot() above.
+ */
+export async function listProfileVersions(ownerId: string) {
+  return prisma.profileVersion.findMany({ where: { ownerId }, orderBy: { revision: "desc" } });
+}
+
 /** Marks a snapshot verified — immutable from this point on (see module doc comment: nothing here ever updates it again after this). */
 export async function verifyProfileVersion(versionId: string) {
   return prisma.profileVersion.update({ where: { id: versionId }, data: { verifiedAt: new Date() } });

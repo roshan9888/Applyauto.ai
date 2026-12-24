@@ -106,7 +106,7 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
     <Card className="mt-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ShieldCheck size={17} className="text-accent" />
+          <ShieldCheck size={17} className="text-legacy-accent" />
           <h3 className="font-semibold">Review &amp; approval (simulation only)</h3>
         </div>
         {!loaded && (
@@ -131,7 +131,7 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
 
       {loaded && !review && (
         <div className="mt-3">
-          <p className="text-sm text-muted">No review has been prepared yet. Run browser inspection above first, then prepare a review.</p>
+          <p className="text-sm text-legacy-muted">No review has been prepared yet. Run browser inspection above first, then prepare a review.</p>
           <Button className="mt-2" onClick={prepareReview} busy={busy}>
             <FileCheck2 size={14} /> Prepare review
           </Button>
@@ -140,17 +140,17 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
 
       {review && (
         <div className="mt-3 grid gap-3">
-          <div className="text-xs text-muted">
+          <div className="text-xs text-legacy-muted">
             Plan v{review.planVersion} · destination: <span className="font-mono">{review.destination}</span>
           </div>
 
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Final answers (frozen at review time)</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-legacy-muted">Final answers (frozen at review time)</p>
             <ul className="mt-1.5 grid gap-1.5">
               {review.finalAnswers.map((a) => (
-                <li key={a.fieldId} className="rounded-lg border border-line p-2 text-sm">
-                  <span className="font-medium text-ink">{a.question}</span>
-                  <p className="mt-0.5 text-muted">{a.answer || "(blank)"}</p>
+                <li key={a.fieldId} className="rounded-lg border border-legacy-line p-2 text-sm">
+                  <span className="font-medium text-legacy-ink">{a.question}</span>
+                  <p className="mt-0.5 text-legacy-muted">{a.answer || "(blank)"}</p>
                 </li>
               ))}
             </ul>
@@ -158,7 +158,7 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
 
           {review.consentSelections.length > 0 && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted">Consent selections</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-legacy-muted">Consent selections</p>
               <ul className="mt-1.5 list-disc pl-4 text-sm">
                 {review.consentSelections.map((c) => (
                   <li key={c.fieldId}>
@@ -170,7 +170,7 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
           )}
 
           {review.documentRefs.length > 0 && (
-            <p className="text-xs text-muted">Documents: {review.documentRefs.map((d) => d.kind).join(", ")}</p>
+            <p className="text-xs text-legacy-muted">Documents: {review.documentRefs.map((d) => d.kind).join(", ")}</p>
           )}
 
           <Button variant="ghost" onClick={prepareReview} busy={busy} className="w-fit">
@@ -178,10 +178,10 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
           </Button>
 
           {!approval && (
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-sm font-medium text-ink">Approve for execution</p>
+            <div className="rounded-xl border border-legacy-line p-3">
+              <p className="text-sm font-medium text-legacy-ink">Approve for execution</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className="rounded-xl border border-line-strong bg-white px-3 py-2 text-sm">
+                <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className="rounded-xl border border-legacy-line-strong bg-white px-3 py-2 text-sm">
                   <option value="simulated">{MODE_LABEL.simulated}</option>
                   <option value="synthetic_employer">{MODE_LABEL.synthetic_employer}</option>
                 </select>
@@ -193,12 +193,12 @@ export function ReviewCenterPanel({ job }: { job: Job }) {
           )}
 
           {approval && (
-            <div className="rounded-xl border border-line p-3">
-              <p className="flex items-center gap-2 text-sm font-medium text-ink">
-                {approval.validity === "valid" ? <CheckCircle2 size={14} className="text-accent" /> : <XCircle size={14} className="text-danger" />}
+            <div className="rounded-xl border border-legacy-line p-3">
+              <p className="flex items-center gap-2 text-sm font-medium text-legacy-ink">
+                {approval.validity === "valid" ? <CheckCircle2 size={14} className="text-legacy-accent" /> : <XCircle size={14} className="text-legacy-danger" />}
                 Approval {approval.validity} — {MODE_LABEL[approval.approval.mode] ?? approval.approval.mode}
               </p>
-              <p className="mt-1 text-xs text-muted">Expires {new Date(approval.approval.expiresAt).toLocaleString()}</p>
+              <p className="mt-1 text-xs text-legacy-muted">Expires {new Date(approval.approval.expiresAt).toLocaleString()}</p>
               {approval.validity === "valid" && (
                 <div className="mt-2 flex gap-2">
                   <Button onClick={execute} busy={busy}>

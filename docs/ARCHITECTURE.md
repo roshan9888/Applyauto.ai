@@ -196,3 +196,24 @@ detail in `docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
   `lib/execution`/`lib/approval`/`lib/review` and `lib/agent/runner`/
   `lib/agent/actions` in either direction.
 
+## Implementation status (Phase 7, 2026-12-24)
+
+Phase 7 is a presentation-layer addition, not a change to anything above:
+a new `app/(shell)/` route tree (12 pages, a 33-component design system, a
+command palette, and a fully client-side Demo Mode) sits alongside the
+unchanged Phase 2–6 `/app` workspace. Nearly every page calls an API route
+this document already describes; 5 new, thin, read-only (or revoke-only)
+routes were added only where no read surface existed yet (AI analytics,
+browser telemetry, profile versions, approved-answer memory), each wrapping
+existing or newly-added pure query functions. No Prisma model/schema,
+workflow transition, queue, or approval/execution/reconciliation rule
+changed, and no new mutation path or safety check was added. Full detail:
+`docs/FRONTEND_ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`,
+`docs/DEMO_MODE.md`, `docs/ACCESSIBILITY.md`, `docs/VISUAL_QA.md`,
+`docs/PHASE_7_REPORT.md`.
+
+Known gap, documented rather than silently left: the static landing page
+(`public/landing/index.html`)'s two "Open Workspace"/"Start Applying" CTAs
+still link to `/app`, not `/overview` — the new shell has no inbound link
+from the marketing page yet.
+

@@ -144,3 +144,70 @@ review→approval→dispatch cycle (not a replay) reaches `SUBMITTED`.
 `docs/PHASE_6_REPORT.md`, `docs/APPROVAL_ARCHITECTURE.md`,
 `docs/SUBMISSION_ENGINE.md`, `docs/RECONCILIATION.md`.
 
+## Implementation status (Phase 7, 2026-12-24)
+
+Phase 7 is a frontend/UX redesign (`app/(shell)/`, 33-component design
+system, Demo Mode) — it adds a new axis to this document (real-browser
+UI/accessibility verification) rather than changing any of T1–T9's backend
+exercises, all of which remain exactly as Phase 6 left them (154/154 still
+passing, unmodified).
+
+**A new, separate test command and config** —
+`npm run test:frontend` (`playwright.frontend.config.ts`, `tests/
+frontend/`) — not folded into `npm run check`/`npm test`, deliberately:
+
+- These tests drive a real browser against a running `npm run dev` server
+  and assert on rendered DOM/accessibility tree, a materially different (and
+  slower — real browser launch + page loads per test) kind of check than
+  `npm test`'s route-handler-level Playwright tests against an isolated
+  Postgres/Redis.
+- Demo Mode is pure client-side synthetic data (see `docs/DEMO_MODE.md`), so
+  this suite needs **no database at all** — folding it into `npm test` would
+  make the whole suite depend on a dev server being reachable, slowing down
+  and complicating the fast backend feedback loop every other phase relied
+  on.
+- The main `playwright.config.ts` gained `testIgnore: "**/frontend/**"`
+  after a real regression: without it, `testDir: "./tests"` auto-discovered
+  `tests/frontend/**` too and ran those 29 browser-driven tests against the
+  wrong config (no `baseURL`/`webServer`), turning "154 passed" into "154
+  passed, 29 failed." Caught and fixed before being reported as done.
+
+**Coverage** (29 tests, `tests/frontend/`):
+
+- `shell-navigation.spec.ts` (5): every one of the 12 shell pages renders in
+  Demo Mode with zero console errors/page errors/HTTP 4xx+ responses; the
+  sidebar highlights exactly one active nav item (regression test for a real
+  bug — `/jobs/add` used to also light up "Job Workspace" via prefix
+  matching); the Demo Mode banner appears/disappears correctly; "Reset demo
+  data" leaves the app functional; **no page issues a real `/api/*` network
+  request while Demo Mode is active** (regression test for a real bug — two
+  hooks called `fetch()` directly instead of `useApiFetch()`, silently
+  leaking real-backend reads into a Demo Mode session; see
+  `docs/DEMO_MODE.md`).
+- `accessibility.spec.ts` (24 = 12 pages × 2 themes): zero WCAG 2A/2AA
+  violations per page per theme, via `@axe-core/playwright`. Full
+  methodology, every finding and its fix: `docs/ACCESSIBILITY.md`.
+
+**Not in the codified suite, verified manually instead** (documented, not
+hidden): mobile-viewport (390×844) accessibility and document-level overflow
+were checked with one-off scripts across all 12 pages × 2 themes — zero
+violations, zero unintended horizontal overflow — but are not part of
+`playwright.frontend.config.ts`'s single `Desktop Chrome` project. See
+`docs/ACCESSIBILITY.md`/`docs/VISUAL_QA.md` for the full results and the
+reasoning for not adding a second mobile project yet.
+
+**Visual verification** (`docs/VISUAL_QA.md`): 48 screenshots (12 pages × 2
+viewports × 2 themes) plus a full scripted product walkthrough (Dashboard →
+Add Job → Job Workspace → Match Intelligence → Resume & Cover Letter →
+Browser Inspection → Review Center → Grant Approval → Execute → Application
+Tracker → AI Analytics) — zero console/page errors, zero HTTP 4xx/5xx,
+confirmed real defects (chart rendering bugs, a data-clustering bug, a
+stuck-approval-panel UX bug, a mobile banner overflow, the two bugs above)
+found and fixed as a direct result of looking at actual renders rather than
+only reading component code, and two investigated candidates correctly ruled
+out as false alarms (documented so they aren't "re-fixed" later).
+
+Final verification this phase: `npm run lint` / `npm run typecheck` /
+`npm run build` / `npm test` (154/154) / `npm run test:frontend` (29/29) all
+run clean on this checkout.
+

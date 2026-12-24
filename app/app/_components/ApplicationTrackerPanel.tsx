@@ -20,15 +20,15 @@ type TrackerItem = {
 };
 
 const STATE_TONE: Record<string, string> = {
-  READY_FOR_REVIEW: "bg-soft text-accent-dark",
-  NEEDS_INPUT: "bg-warn-soft text-warn",
-  APPROVED: "bg-soft text-accent-dark",
-  SUBMITTING: "bg-warn-soft text-warn",
-  SUBMITTED: "bg-accent text-white",
-  UNKNOWN: "bg-danger-soft text-danger",
-  FAILED: "bg-danger-soft text-danger",
-  CANCELLED: "bg-paper text-muted",
-  SKIPPED: "bg-paper text-muted",
+  READY_FOR_REVIEW: "bg-legacy-soft text-legacy-accent-dark",
+  NEEDS_INPUT: "bg-legacy-warn-soft text-legacy-warn",
+  APPROVED: "bg-legacy-soft text-legacy-accent-dark",
+  SUBMITTING: "bg-legacy-warn-soft text-legacy-warn",
+  SUBMITTED: "bg-legacy-accent text-white",
+  UNKNOWN: "bg-legacy-danger-soft text-legacy-danger",
+  FAILED: "bg-legacy-danger-soft text-legacy-danger",
+  CANCELLED: "bg-legacy-paper text-legacy-muted",
+  SKIPPED: "bg-legacy-paper text-legacy-muted",
 };
 
 /**
@@ -86,7 +86,7 @@ export function ApplicationTrackerPanel() {
           <Eyebrow>Tracker</Eyebrow>
           <h2 className="mt-1 text-xl font-semibold tracking-tight">Application tracker</h2>
         </div>
-        <p className="text-sm text-muted">{total} application{total === 1 ? "" : "s"}</p>
+        <p className="text-sm text-legacy-muted">{total} application{total === 1 ? "" : "s"}</p>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -97,7 +97,7 @@ export function ApplicationTrackerPanel() {
             setSearch(e.target.value);
           }}
           placeholder="Search company or title"
-          className="rounded-xl border border-line-strong bg-white px-3 py-2 text-sm"
+          className="rounded-xl border border-legacy-line-strong bg-white px-3 py-2 text-sm"
         />
         <select
           value={state}
@@ -105,7 +105,7 @@ export function ApplicationTrackerPanel() {
             setPage(1);
             setState(e.target.value);
           }}
-          className="rounded-xl border border-line-strong bg-white px-3 py-2 text-sm"
+          className="rounded-xl border border-legacy-line-strong bg-white px-3 py-2 text-sm"
         >
           <option value="">All states</option>
           {Object.keys(STATE_TONE).map((s) => (
@@ -114,7 +114,7 @@ export function ApplicationTrackerPanel() {
             </option>
           ))}
         </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-xl border border-line-strong bg-white px-3 py-2 text-sm">
+        <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-xl border border-legacy-line-strong bg-white px-3 py-2 text-sm">
           <option value="updatedAt">Last activity</option>
           <option value="createdAt">Prepared date</option>
           <option value="matchScore">Match score</option>
@@ -128,20 +128,20 @@ export function ApplicationTrackerPanel() {
       )}
 
       {items.length === 0 ? (
-        <p className="mt-4 rounded-2xl bg-paper px-4 py-6 text-center text-sm text-muted">No applications match these filters.</p>
+        <p className="mt-4 rounded-2xl bg-legacy-paper px-4 py-6 text-center text-sm text-legacy-muted">No applications match these filters.</p>
       ) : (
-        <ul className="mt-4 divide-y divide-line">
+        <ul className="mt-4 divide-y divide-legacy-line">
           {items.map((item) => (
             <li key={item.applicationId} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{item.title}</span>
-                <span className="text-sm text-muted">{item.company}</span>
+                <span className="text-sm text-legacy-muted">{item.company}</span>
               </span>
-              {item.matchScore !== null && <span className="text-xs text-muted">match {item.matchScore}%</span>}
-              {item.executionMode && <span className="text-xs text-muted">{item.executionMode === "simulated" ? "simulated" : "synthetic employer"}</span>}
-              {item.confirmationStatus && <span className="text-xs text-muted">outcome: {item.confirmationStatus}</span>}
-              <span className="text-xs text-muted">{new Date(item.lastActivityAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATE_TONE[item.state] ?? "bg-paper text-muted"}`}>{item.state}</span>
+              {item.matchScore !== null && <span className="text-xs text-legacy-muted">match {item.matchScore}%</span>}
+              {item.executionMode && <span className="text-xs text-legacy-muted">{item.executionMode === "simulated" ? "simulated" : "synthetic employer"}</span>}
+              {item.confirmationStatus && <span className="text-xs text-legacy-muted">outcome: {item.confirmationStatus}</span>}
+              <span className="text-xs text-legacy-muted">{new Date(item.lastActivityAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STATE_TONE[item.state] ?? "bg-legacy-paper text-legacy-muted"}`}>{item.state}</span>
               {!["CANCELLED", "SUBMITTED", "SKIPPED"].includes(item.state) && (
                 <Button variant="ghost" onClick={() => cancel(item)} busy={busyId === item.applicationId} className="text-xs">
                   Cancel
@@ -156,7 +156,7 @@ export function ApplicationTrackerPanel() {
         <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
           Previous
         </Button>
-        <span className="text-sm text-muted">
+        <span className="text-sm text-legacy-muted">
           Page {page} of {Math.max(1, Math.ceil(total / pageSize))}
         </span>
         <Button variant="secondary" disabled={page * pageSize >= total} onClick={() => setPage((p) => p + 1)}>

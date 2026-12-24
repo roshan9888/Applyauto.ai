@@ -65,7 +65,7 @@ export function BrowserInspectionPanel({ job }: { job: Job }) {
     <Card className="mt-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <ScanSearch size={17} className="text-accent" />
+          <ScanSearch size={17} className="text-legacy-accent" />
           <h3 className="font-semibold">Application form (browser inspection)</h3>
         </div>
         <Button variant="secondary" onClick={inspect} busy={busy}>
@@ -86,7 +86,7 @@ export function BrowserInspectionPanel({ job }: { job: Job }) {
       )}
 
       {!result && !error && (
-        <p className="mt-2 text-sm text-muted">
+        <p className="mt-2 text-sm text-legacy-muted">
           Opens an isolated, read-only browser session against this job&apos;s own apply page, detects the ATS platform, discovers the
           form&apos;s fields and proposes answers for review. It never fills or submits a live form.
         </p>
@@ -95,14 +95,14 @@ export function BrowserInspectionPanel({ job }: { job: Job }) {
       {result && plan && (
         <div className="mt-3 grid gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1 font-medium text-accent-dark">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-legacy-soft px-2.5 py-1 font-medium text-legacy-accent-dark">
               <Globe2 size={12} /> {plan.platform}
             </span>
-            <span className="text-muted">
+            <span className="text-legacy-muted">
               {plan.classifiedCount}/{plan.fieldCount} fields classified · plan v{plan.version}
             </span>
             {!result.ready && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2.5 py-1 font-medium text-danger">
+              <span className="inline-flex items-center gap-1 rounded-full bg-legacy-danger-soft px-2.5 py-1 font-medium text-legacy-danger">
                 <AlertTriangle size={12} /> needs your input
               </span>
             )}
@@ -110,20 +110,20 @@ export function BrowserInspectionPanel({ job }: { job: Job }) {
 
           {plan.proposedAnswers.length > 0 && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted">Proposed answers</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-legacy-muted">Proposed answers</p>
               <ul className="mt-1.5 grid gap-1.5">
                 {plan.proposedAnswers.map((a) => (
-                  <li key={a.fieldId} className="rounded-lg border border-line p-2 text-sm">
+                  <li key={a.fieldId} className="rounded-lg border border-legacy-line p-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-ink">{a.question}</span>
+                      <span className="font-medium text-legacy-ink">{a.question}</span>
                       {a.reviewRequired && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
                           <ShieldAlert size={11} /> review
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-muted">{a.answer || "(blank)"}</p>
-                    <p className="mt-0.5 text-xs text-muted">
+                    <p className="mt-0.5 text-legacy-muted">{a.answer || "(blank)"}</p>
+                    <p className="mt-0.5 text-xs text-legacy-muted">
                       source: {a.source} · confidence {Math.round(a.confidence * 100)}%
                     </p>
                   </li>

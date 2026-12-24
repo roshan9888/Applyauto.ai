@@ -59,12 +59,12 @@ export function ReconciliationPanel() {
           <span className="mt-2 block">{error}</span>
         </Notice>
       )}
-      <ul className="mt-3 divide-y divide-line">
+      <ul className="mt-3 divide-y divide-legacy-line">
         {attempts.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2 py-3">
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{a.application.job.title}</span>
-              <span className="text-sm text-muted">
+              <span className="text-sm text-legacy-muted">
                 {a.application.job.company} · started {new Date(a.startedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
               </span>
             </span>

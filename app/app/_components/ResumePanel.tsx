@@ -100,9 +100,9 @@ export function ResumePanel({
         <div>
           <Eyebrow>Your resume</Eyebrow>
           <h2 className="mt-1 text-xl font-semibold tracking-tight">
-            {resume ? resume.name : <>Start with your <span className="serif text-[1.15em] text-muted">resume</span></>}
+            {resume ? resume.name : <>Start with your <span className="serif text-[1.15em] text-legacy-muted">resume</span></>}
           </h2>
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1 text-sm text-legacy-muted">
             {resume
               ? resume.headline || "Parsed with OpenAI. The agent only uses facts from here and your application details."
               : "Upload a PDF or DOCX. It's parsed with OpenAI and used to match, tailor and fill applications."}
@@ -125,15 +125,15 @@ export function ResumePanel({
           }}
           onDragLeave={() => setDrag(false)}
           onDrop={onDrop}
-          className={`mt-4 grid place-items-center rounded-2xl border border-dashed px-4 py-9 text-center transition ${drag ? "border-accent bg-soft" : "border-line-strong bg-paper"}`}
+          className={`mt-4 grid place-items-center rounded-2xl border border-dashed px-4 py-9 text-center transition ${drag ? "border-legacy-accent bg-legacy-soft" : "border-legacy-line-strong bg-legacy-paper"}`}
         >
           {uploading ? (
             <Spinner label="Reading your resume…" />
           ) : (
             <>
-              <FileText className="text-accent" />
+              <FileText className="text-legacy-accent" />
               <p className="mt-2 text-sm font-medium">Drop your resume here</p>
-              <p className="text-xs text-muted">PDF or DOCX, up to 8 MB</p>
+              <p className="text-xs text-legacy-muted">PDF or DOCX, up to 8 MB</p>
               <Button className="mt-3" onClick={() => input.current?.click()}>
                 <Upload size={15} /> Choose file
               </Button>
@@ -146,19 +146,19 @@ export function ResumePanel({
 
       {resume && (
         <>
-          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted">
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-legacy-muted">
             {resume.contact.email && <span className="inline-flex items-center gap-1.5"><Mail size={14} />{resume.contact.email}</span>}
             {resume.contact.phone && <span className="inline-flex items-center gap-1.5"><Phone size={14} />{resume.contact.phone}</span>}
             {resume.contact.location && <span className="inline-flex items-center gap-1.5"><MapPin size={14} />{resume.contact.location}</span>}
-            {resume.contact.linkedin && <a className="inline-flex items-center gap-1.5 hover:text-accent" href={resume.contact.linkedin} target="_blank" rel="noreferrer"><Linkedin size={14} />LinkedIn</a>}
-            {resume.contact.github && <a className="inline-flex items-center gap-1.5 hover:text-accent" href={resume.contact.github} target="_blank" rel="noreferrer"><Github size={14} />GitHub</a>}
+            {resume.contact.linkedin && <a className="inline-flex items-center gap-1.5 hover:text-legacy-accent" href={resume.contact.linkedin} target="_blank" rel="noreferrer"><Linkedin size={14} />LinkedIn</a>}
+            {resume.contact.github && <a className="inline-flex items-center gap-1.5 hover:text-legacy-accent" href={resume.contact.github} target="_blank" rel="noreferrer"><Github size={14} />GitHub</a>}
           </div>
           <div className="mt-4 flex flex-wrap gap-1.5">
             {resume.skills.flatMap((g) => g.items).slice(0, 18).map((s) => (
-              <span key={s} className="rounded-full bg-soft px-2.5 py-1 text-xs font-medium text-accent-dark">{s}</span>
+              <span key={s} className="rounded-full bg-legacy-soft px-2.5 py-1 text-xs font-medium text-legacy-accent-dark">{s}</span>
             ))}
           </div>
-          <p className="mt-3 text-xs text-muted">
+          <p className="mt-3 text-xs text-legacy-muted">
             {plural(resume.experience.length, "role", "roles")} · {plural(resume.projects.length, "project", "projects")} ·{" "}
             {plural(resume.education.length, "education entry", "education entries")} parsed
           </p>
@@ -173,7 +173,7 @@ export function ResumePanel({
 
           <button
             onClick={() => setOpen(!open)}
-            className="mt-4 flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-left text-sm font-semibold hover:border-line-strong"
+            className="mt-4 flex w-full items-center justify-between rounded-xl border border-legacy-line px-4 py-3 text-left text-sm font-semibold hover:border-legacy-line-strong"
             aria-expanded={open}
           >
             Application details the agent may use
@@ -200,15 +200,15 @@ export function ResumePanel({
               ))}
               <div className="flex items-center gap-3 sm:col-span-2">
                 <Button onClick={savePrefs} busy={saving} disabled={!prefs && !contact}>Save details</Button>
-                {saved && <span className="text-sm text-accent">Saved</span>}
+                {saved && <span className="text-sm text-legacy-accent">Saved</span>}
               </div>
               {profile!.answers.length > 0 && (
                 <div className="sm:col-span-2">
                   <p className="mt-2 text-sm font-semibold">Answers you gave the agent</p>
                   <ul className="mt-2 grid gap-2">
                     {profile!.answers.slice(-6).reverse().map((a) => (
-                      <li key={a.savedAt} className="rounded-xl bg-paper px-3 py-2 text-xs text-muted">
-                        <span className="font-medium text-ink">{a.question}</span>
+                      <li key={a.savedAt} className="rounded-xl bg-legacy-paper px-3 py-2 text-xs text-legacy-muted">
+                        <span className="font-medium text-legacy-ink">{a.question}</span>
                         <br />
                         {a.answer}
                       </li>
@@ -224,14 +224,14 @@ export function ResumePanel({
               <p className="text-sm font-semibold">Resume versions</p>
               <ul className="mt-2 grid gap-2">
                 {versions.slice(0, 6).map((v) => (
-                  <li key={v.id} className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2 text-sm">
+                  <li key={v.id} className="flex items-center justify-between gap-3 rounded-xl border border-legacy-line px-3 py-2 text-sm">
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{v.label}</span>
-                      <span className="text-xs text-muted">
+                      <span className="text-xs text-legacy-muted">
                         {v.kind === "tailored" ? "Tailored PDF + cover letter" : "Original upload"} · {new Date(v.createdAt).toLocaleDateString()}
                       </span>
                     </span>
-                    <a href={`/api/resume/${v.id}?download`} className="shrink-0 rounded-lg p-2 text-muted hover:bg-paper hover:text-accent" aria-label={`Download ${v.label}`}>
+                    <a href={`/api/resume/${v.id}?download`} className="shrink-0 rounded-lg p-2 text-legacy-muted hover:bg-legacy-paper hover:text-legacy-accent" aria-label={`Download ${v.label}`}>
                       <Download size={16} />
                     </a>
                   </li>

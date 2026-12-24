@@ -2,35 +2,189 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * ApplyPilot AI design system tokens (Phase 7). See docs/DESIGN_SYSTEM.md for
+ * the full rationale, contrast verification and usage rules. Semantic names
+ * only — components reference `bg-background`, `text-foreground`, etc.,
+ * never a raw hex value or a Tailwind palette name directly.
+ *
+ * `--legacy-*` below are the pre-Phase-7 tokens, kept as-is (not aliased)
+ * only until the last page still importing app/app/_components/ui.tsx is
+ * migrated to components/ui/* — tracked in docs/UI_AUDIT.md. Do not add new
+ * usages of them.
+ */
 :root {
-  --ink: #1d1d1b;
-  --muted: #6f6e69;
-  --paper: #f7f6f2;
-  --card: #ffffff;
-  --line: #e4e2dc;
-  --line-strong: #d3d1ca;
-  --accent: #3f6357;
-  --accent-dark: #2d4a40;
-  --soft: #ecf1ee;
-  --warn: #8a6516;
-  --warn-soft: #fbf3e1;
-  --danger: #a23b2c;
-  --danger-soft: #fbeceA;
+  --legacy-ink: #1d1d1b;
+  --legacy-muted: #6f6e69;
+  --legacy-paper: #f7f6f2;
+  --legacy-card: #ffffff;
+  --legacy-line: #e4e2dc;
+  --legacy-line-strong: #d3d1ca;
+  --legacy-accent: #3f6357;
+  --legacy-accent-dark: #2d4a40;
+  --legacy-soft: #ecf1ee;
+  --legacy-warn: #8a6516;
+  --legacy-warn-soft: #fbf3e1;
+  --legacy-danger: #a23b2c;
+  --legacy-danger-soft: #fbeceA;
+
+  --radius: 0.625rem;
+
+  --background: 0 0% 100%;
+  --foreground: 240 10% 4%;
+  --surface: 240 20% 99%;
+  --surface-foreground: 240 10% 4%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 4%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 4%;
+  --muted: 240 5% 96%;
+  /* 43% (not 46%) so muted-foreground text clears WCAG AA's 4.5:1 floor against --muted. */
+  --muted-foreground: 240 4% 43%;
+  --border: 240 6% 90%;
+  --input: 240 6% 88%;
+  --ring: 258 89% 66%;
+
+  --primary: 258 90% 58%;
+  --primary-foreground: 0 0% 100%;
+  /* Same hue as --primary but tuned for use as inline text/icon color on a
+     light surface rather than as a solid fill behind white text — identical
+     here, diverges in .dark below. See docs/DESIGN_SYSTEM.md. */
+  --primary-text: 258 90% 58%;
+  --accent: 240 5% 96%;
+  --accent-foreground: 240 10% 4%;
+  --secondary: 240 5% 96%;
+  --secondary-foreground: 240 10% 4%;
+
+  --success: 142 71% 35%;
+  --success-foreground: 0 0% 100%;
+  --warning: 32 95% 38%;
+  --warning-foreground: 0 0% 100%;
+  --destructive: 0 72% 46%;
+  --destructive-foreground: 0 0% 100%;
+  --info: 217 80% 46%;
+  --info-foreground: 0 0% 100%;
+
+  /* Same hues as the fills above, re-tuned (where the fill's own lightness
+     isn't already legible) for use as inline text/icon color rather than as
+     a solid fill behind white text. See docs/DESIGN_SYSTEM.md. */
+  --success-text: 142 71% 27%;
+  --warning-text: 32 95% 32%;
+  --destructive-text: 0 72% 46%;
+  --info-text: 217 80% 46%;
+
+  --sidebar: 240 20% 99%;
+  --sidebar-foreground: 240 10% 20%;
+  --sidebar-border: 240 6% 90%;
+  --sidebar-primary: 258 90% 58%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 5% 94%;
+  --sidebar-accent-foreground: 240 10% 4%;
+
+  --chart-1: 258 89% 66%;
+  --chart-2: 142 71% 45%;
+  --chart-3: 32 95% 50%;
+  --chart-4: 217 80% 56%;
+  --chart-5: 330 75% 60%;
+  --chart-6: 180 55% 42%;
+
+  --shadow-sm: 0 1px 2px 0 rgb(24 24 27 / 0.05);
+  --shadow-md: 0 1px 3px 0 rgb(24 24 27 / 0.07), 0 1px 2px -1px rgb(24 24 27 / 0.06);
+  --shadow-lg: 0 8px 24px -4px rgb(24 24 27 / 0.1), 0 2px 6px -2px rgb(24 24 27 / 0.06);
+
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 280ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+.dark {
+  --background: 240 10% 3.9%;
+  --foreground: 0 0% 98%;
+  --surface: 240 6% 7%;
+  --surface-foreground: 0 0% 98%;
+  --card: 240 6% 7%;
+  --card-foreground: 0 0% 98%;
+  --popover: 240 6% 9%;
+  --popover-foreground: 0 0% 98%;
+  --muted: 240 4% 14%;
+  --muted-foreground: 240 5% 65%;
+  --border: 240 4% 16%;
+  --input: 240 4% 20%;
+  --ring: 258 89% 66%;
+
+  /* 64% (not 66%) so white text/icons on a solid --primary fill clear WCAG AA's 4.5:1 text contrast floor. */
+  --primary: 258 89% 64%;
+  --primary-foreground: 0 0% 100%;
+  /* Lighter than --primary: a fill dark enough for white text needs a lighter shade
+     to also read as plain inline text/icons against this theme's near-black surfaces. */
+  --primary-text: 258 89% 68%;
+  --accent: 240 4% 16%;
+  --accent-foreground: 0 0% 98%;
+  --secondary: 240 4% 14%;
+  --secondary-foreground: 0 0% 98%;
+
+  --success: 142 69% 45%;
+  --success-foreground: 144 61% 10%;
+  --warning: 38 92% 50%;
+  --warning-foreground: 32 81% 12%;
+  /* 49% (not 63%) so white text on a solid --destructive fill clears WCAG AA's 4.5:1 floor. */
+  --destructive: 0 84% 49%;
+  --destructive-foreground: 0 0% 100%;
+  --info: 213 94% 68%;
+  --info-foreground: 222 47% 11%;
+
+  /* Same hues as the fills above, re-tuned (where the fill's own lightness
+     isn't already legible) for use as inline text/icon color rather than as
+     a solid fill behind white text. See docs/DESIGN_SYSTEM.md. */
+  --success-text: 142 69% 45%;
+  --warning-text: 38 92% 50%;
+  --destructive-text: 0 84% 59%;
+  --info-text: 213 94% 68%;
+
+  --sidebar: 240 8% 6%;
+  --sidebar-foreground: 240 5% 85%;
+  --sidebar-border: 240 4% 14%;
+  --sidebar-primary: 258 89% 66%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 4% 14%;
+  --sidebar-accent-foreground: 0 0% 98%;
+
+  --chart-1: 258 89% 70%;
+  --chart-2: 142 69% 52%;
+  --chart-3: 38 92% 56%;
+  --chart-4: 213 94% 68%;
+  --chart-5: 330 80% 68%;
+  --chart-6: 180 60% 52%;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --shadow-md: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.3);
+  --shadow-lg: 0 8px 24px -4px rgb(0 0 0 / 0.5), 0 2px 6px -2px rgb(0 0 0 / 0.3);
+}
+
+/*
+ * The marketing page at "/" is a static HTML file (public/landing/index.html,
+ * rewritten in next.config.ts) and never loads this stylesheet — every rule
+ * below only ever applies to an actual Next.js app route. New token set
+ * applies everywhere; next-themes toggles the `.dark` class on <html>.
+ */
 * { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); }
+html { color-scheme: light dark; }
 body {
   margin: 0;
   min-height: 100vh;
   font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: var(--paper);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  transition: background-color var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out);
 }
 button, input, textarea, select { font: inherit; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
-  outline: 3px solid #9fc1b4;
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
+  border-radius: 2px;
 }
 .serif { font-family: var(--font-serif), "Times New Roman", serif; font-style: italic; font-weight: 400; }
 @media (prefers-reduced-motion: no-preference) {
@@ -38,4 +192,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   @keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   .pulse-dot { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

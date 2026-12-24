@@ -58,19 +58,19 @@ export default function Workspace() {
   const agentBusy = runs.some((r) => ACTIVE.includes(r.status));
 
   return (
-    <main className="mx-auto max-w-[1240px] px-4 pb-20 pt-5 sm:px-8">
+    <main className="mx-auto min-h-screen max-w-[1240px] bg-legacy-paper px-4 pb-20 pt-5 text-legacy-ink sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-ink text-white"><Logo /></span>
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-legacy-ink text-white"><Logo /></span>
           ApplyPilot AI
         </Link>
-        <nav className="hidden items-center gap-1 text-sm text-muted md:flex" aria-label="Workspace">
+        <nav className="hidden items-center gap-1 text-sm text-legacy-muted md:flex" aria-label="Workspace">
           {[["add", "Add jobs"], ["resume", "Resume"], ["jobs", "Job queue"], ["history", "History"], ["tracker", "Tracker"]].map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="rounded-lg px-3 py-1.5 hover:bg-black/[.04] hover:text-ink">{label}</a>
+            <a key={id} href={`#${id}`} className="rounded-lg px-3 py-1.5 hover:bg-black/[.04] hover:text-legacy-ink">{label}</a>
           ))}
         </nav>
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${data?.openai.configured ? "bg-soft text-accent-dark" : "bg-danger-soft text-danger"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${data?.openai.configured ? "bg-accent" : "bg-danger"}`} />
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${data?.openai.configured ? "bg-legacy-soft text-legacy-accent-dark" : "bg-legacy-danger-soft text-legacy-danger"}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${data?.openai.configured ? "bg-legacy-accent" : "bg-legacy-danger"}`} />
           {data ? (data.openai.configured ? `OpenAI · ${data.openai.agentModel}` : "OpenAI key missing") : "Connecting…"}
         </span>
       </header>
@@ -117,13 +117,13 @@ export default function Workspace() {
               <Eyebrow>Job queue</Eyebrow>
               <h2 className="mt-1 text-xl font-semibold tracking-tight">{jobs.length ? "Jobs you've added" : "Paste a link above to get started"}</h2>
             </div>
-            {jobs.length > 0 && <span className="text-sm text-muted">{jobs.length} job{jobs.length === 1 ? "" : "s"}</span>}
+            {jobs.length > 0 && <span className="text-sm text-legacy-muted">{jobs.length} job{jobs.length === 1 ? "" : "s"}</span>}
           </div>
           {jobs.length ? (
             <JobList jobs={jobs} selectedId={selected?.id} onSelect={setSelected} />
           ) : (
             <Card className="text-center">
-              <p className="text-sm text-muted">Jobs you add above will appear here, each with its own match analysis and tailored resume.</p>
+              <p className="text-sm text-legacy-muted">Jobs you add above will appear here, each with its own match analysis and tailored resume.</p>
             </Card>
           )}
         </div>
@@ -142,11 +142,11 @@ export default function Workspace() {
           ) : (
             <Card className="lg:sticky lg:top-5">
               <Eyebrow>How it works</Eyebrow>
-              <ol className="mt-3 grid gap-3 text-sm text-muted">
-                <li><strong className="text-ink">1. Upload your resume.</strong> Parsed into structured facts the agent is allowed to use.</li>
-                <li><strong className="text-ink">2. Paste a job link or import a CSV.</strong> You choose every posting — nothing is discovered automatically.</li>
-                <li><strong className="text-ink">3. Tailor.</strong> A job-specific PDF resume and cover letter, without invented experience.</li>
-                <li><strong className="text-ink">4. Run the agent.</strong> It fills the real form in Chrome, asks you what it doesn&apos;t know, and waits for your explicit approval before every submission.</li>
+              <ol className="mt-3 grid gap-3 text-sm text-legacy-muted">
+                <li><strong className="text-legacy-ink">1. Upload your resume.</strong> Parsed into structured facts the agent is allowed to use.</li>
+                <li><strong className="text-legacy-ink">2. Paste a job link or import a CSV.</strong> You choose every posting — nothing is discovered automatically.</li>
+                <li><strong className="text-legacy-ink">3. Tailor.</strong> A job-specific PDF resume and cover letter, without invented experience.</li>
+                <li><strong className="text-legacy-ink">4. Run the agent.</strong> It fills the real form in Chrome, asks you what it doesn&apos;t know, and waits for your explicit approval before every submission.</li>
               </ol>
             </Card>
           )}

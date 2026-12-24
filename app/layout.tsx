@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import { ThemeProvider } from "@/components/theme-provider";
+import { DemoModeProvider } from "@/components/demo/demo-mode-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const inter = localFont({ src: "../public/landing/inter.woff2", variable: "--font-sans", weight: "100 900" });
@@ -11,14 +15,23 @@ const serif = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Roleflow — AI job application workspace",
-  description: "Find live roles, tailor your resume, and let a browser agent fill applications for your approval.",
+  title: "ApplyPilot AI — application review workspace",
+  description: "Import a job, let the AI engine tailor your materials and inspect the form, then review and approve every submission yourself.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${serif.variable}`}>
-      <body>{children}</body>
+    <html lang="en" className={`${inter.variable} ${serif.variable}`} suppressHydrationWarning>
+      <body>
+        <ThemeProvider>
+          <TooltipProvider delayDuration={200}>
+            <DemoModeProvider>
+              {children}
+              <Toaster />
+            </DemoModeProvider>
+          </TooltipProvider>
+        </ThemeProvider>
+      </body>
     </html>
   );
 }

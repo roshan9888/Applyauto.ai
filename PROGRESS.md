@@ -484,6 +484,81 @@ synthetic-employer scope. Full detail: `docs/PHASE_6_REPORT.md`,
       reserved enum value exist); `docker compose config` not re-run (same
       tooling-access gap as Phase 5.5).
 
+## Phase 7 — Frontend/UX redesign — **complete** (out of the original 8-week sequence)
+
+Not part of `docs/IMPLEMENTATION_PLAN.md`'s original Week 7/8 scope (Lever
+adapter, telemetry, cost budgets, packaging, recovery rehearsal) — a
+separately-commissioned "flagship portfolio-quality SaaS redesign" of the
+frontend only. Full detail: `docs/PHASE_7_REPORT.md`,
+`docs/FRONTEND_ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/DEMO_MODE.md`,
+`docs/ACCESSIBILITY.md`, `docs/VISUAL_QA.md`.
+
+Date: 2026-12-24.
+
+- [x] An original design system (`components/ui/`, 33 components) and
+      semantic token set (`app/globals.css`/`tailwind.config.ts`) — HSL
+      tokens, a `-text`/base split for colors used as both solid-fill-button
+      text and literal inline text, built on unstyled Radix UI primitives,
+      never copying an existing product's visual identity.
+- [x] A new, additive `app/(shell)/` app shell (sidebar, topbar, command
+      palette, mobile nav) and 12 pages — Overview, Add Jobs, Job Workspace,
+      Job Detail, Applications (Kanban+table), Review Center, Review Detail,
+      Resume Studio, Browser Monitor, AI Analytics, Candidate Profile,
+      Settings — alongside the completely unchanged legacy `/app` workspace.
+      No Prisma model/schema, workflow transition, or approval/execution/
+      reconciliation rule changed. Nearly every page calls an API route a
+      prior phase already built; 5 new, thin, read-only (or revoke-only)
+      routes were added only where no read surface existed yet (AI
+      analytics, browser telemetry, profile versions, approved-answer
+      memory), each wrapping existing or newly-added pure query functions
+      with no new mutation path or safety check.
+- [x] A fully synthetic, client-side-only Demo Mode (`lib/demo/`,
+      `components/demo/`): 20 seeded jobs across all 14 workflow states, a
+      mutable in-memory overlay for interactive actions, `useApiFetch()` as
+      the single data-access path every page uses. No API key, database, or
+      real employer/LLM contact of any kind required or possible while
+      enabled.
+- [x] **Two real Demo Mode isolation bugs found and fixed**:
+      `findDemoApplication()` originally read the static dataset directly,
+      bypassing the mutable overlay (granting approval never visibly took
+      effect); two shell hooks called `fetch()` directly instead of
+      `useApiFetch()`, silently leaking real-backend reads into a Demo Mode
+      session (the sidebar's pending-review badge showed the real dev
+      database's count, not the demo dataset's). Both fixed; a regression
+      test now asserts zero real `/api/*` requests occur anywhere in Demo
+      Mode.
+- [x] WCAG 2A/2AA accessibility verified with axe-core (not eyeballed) across
+      all 12 pages × both themes — one Radix-`Tabs`-as-segmented-control
+      `aria-controls` bug, three distinct color-contrast root causes, and two
+      missing `aria-label`s found and fixed; zero violations in the final
+      re-scan, desktop (24 automated tests) and mobile (manually verified).
+- [x] Real-defect visual verification: 48 screenshots
+      (`docs/screenshots/{desktop,mobile}/{light,dark}/`) plus a full
+      scripted product walkthrough (Dashboard → Add Job → Job Workspace →
+      Match Intelligence → Resume & Cover Letter → Browser Inspection →
+      Review Center → Grant Approval → Execute → Application Tracker → AI
+      Analytics) found and fixed two chart-rendering bugs, a demo-data
+      date-clustering bug, a Review Center panel stuck on "Grant approval"
+      for an already-submitted application, and a mobile banner overflow —
+      zero console/page errors or HTTP 4xx/5xx across the full walkthrough.
+- [x] A new, separate Playwright config/command (`playwright.frontend.config.ts`,
+      `npm run test:frontend`, 29 tests: 5 shell-navigation + 24
+      accessibility) — deliberately not part of `npm run check`/`npm test`,
+      since Demo Mode needs no database. `playwright.config.ts` gained
+      `testIgnore: "**/frontend/**"` after this new suite was briefly
+      auto-discovered and run against the wrong config — a real regression
+      caught and fixed before being reported as done.
+- [x] Verification: `npm run lint` / `npm run typecheck` / `npm run build` /
+      `npm test` (154/154, unmodified) / `npm run test:frontend` (29/29) all
+      run clean on this checkout as of 2026-12-24.
+- [ ] Not done in Phase 7 (explicitly out of scope, documented rather than
+      hidden): the landing page's CTAs still link to `/app`, not `/overview`;
+      mobile accessibility/overflow checks are manual-only, not yet in the
+      automated suite; no root `/` redirect was added between the legacy and
+      new workspaces; the legacy `/app` workspace was not touched/retired.
+- **Not committed or pushed** — remains working-tree-only pending the user's
+  explicit go-ahead, per standing instructions.
+
 ## Week 7 — Lever adapter, history, telemetry, cost budgets, deletion, incident controls — not started
 
 ## Week 8 — Packaging, recovery rehearsal, synthetic demo, release notes — not started

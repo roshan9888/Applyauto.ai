@@ -18,9 +18,9 @@ const DECISION_TEXT: Record<ImportRow["decision"], string> = {
 };
 
 function DecisionIcon({ decision }: { decision: ImportRow["decision"] }) {
-  if (decision === "accepted") return <CheckCircle2 size={15} className="text-accent" />;
-  if (decision === "duplicate") return <Copy size={15} className="text-warn" />;
-  return <XCircle size={15} className="text-danger" />;
+  if (decision === "accepted") return <CheckCircle2 size={15} className="text-legacy-accent" />;
+  if (decision === "duplicate") return <Copy size={15} className="text-legacy-warn" />;
+  return <XCircle size={15} className="text-legacy-danger" />;
 }
 
 export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void }) {
@@ -97,11 +97,11 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
 
   return (
     <section id="add" className="enter mx-auto max-w-3xl scroll-mt-6 py-10 text-center sm:py-14">
-      <p className="text-[11px] font-bold uppercase tracking-[.16em] text-accent">Add jobs</p>
+      <p className="text-[11px] font-bold uppercase tracking-[.16em] text-legacy-accent">Add jobs</p>
       <h1 className="mt-3 text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">
-        Paste the roles <span className="serif text-[1.08em] text-muted">you</span> chose.
+        Paste the roles <span className="serif text-[1.08em] text-legacy-muted">you</span> chose.
       </h1>
-      <p className="mx-auto mt-4 max-w-xl text-[15px] text-muted">
+      <p className="mx-auto mt-4 max-w-xl text-[15px] text-legacy-muted">
         ApplyPilot never searches or discovers jobs on its own. Paste a Greenhouse, Lever or Ashby posting link (or any job page) — up
         to {MAX_ROWS} at a time — and it extracts the details for your review.
       </p>
@@ -111,7 +111,7 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
           role="tab"
           aria-selected={mode === "paste"}
           onClick={() => setMode("paste")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${mode === "paste" ? "bg-ink text-white" : "border border-line-strong bg-white text-muted hover:text-ink"}`}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${mode === "paste" ? "bg-legacy-ink text-white" : "border border-legacy-line-strong bg-white text-legacy-muted hover:text-legacy-ink"}`}
         >
           <Link2 size={15} /> Paste job URLs
         </button>
@@ -119,7 +119,7 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
           role="tab"
           aria-selected={mode === "csv"}
           onClick={() => setMode("csv")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${mode === "csv" ? "bg-ink text-white" : "border border-line-strong bg-white text-muted hover:text-ink"}`}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${mode === "csv" ? "bg-legacy-ink text-white" : "border border-legacy-line-strong bg-white text-legacy-muted hover:text-legacy-ink"}`}
         >
           <FileSpreadsheet size={15} /> Import CSV
         </button>
@@ -131,9 +131,9 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
             e.preventDefault();
             addPasted();
           }}
-          className="mt-6 rounded-3xl border border-line-strong bg-white p-4 text-left"
+          className="mt-6 rounded-3xl border border-legacy-line-strong bg-white p-4 text-left"
         >
-          <label htmlFor="job-urls" className="text-sm font-medium text-ink">
+          <label htmlFor="job-urls" className="text-sm font-medium text-legacy-ink">
             One job link per line
           </label>
           <textarea
@@ -142,11 +142,11 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
             onChange={(e) => setText(e.target.value)}
             rows={5}
             placeholder={"https://job-boards.greenhouse.io/acme/jobs/1234\nhttps://jobs.lever.co/acme/5678\nhttps://jobs.ashbyhq.com/acme/90ab"}
-            className="mt-2 w-full rounded-xl border border-line-strong bg-paper px-3 py-2.5 text-sm outline-none focus:border-accent"
+            className="mt-2 w-full rounded-xl border border-legacy-line-strong bg-legacy-paper px-3 py-2.5 text-sm outline-none focus:border-legacy-accent"
           />
           <div className="mt-3 flex items-center justify-between gap-3">
-            <span className="text-xs text-muted">
-              {pasteCount} link{pasteCount === 1 ? "" : "s"} {pasteCount > MAX_ROWS && <span className="text-danger">— over the {MAX_ROWS} limit</span>}
+            <span className="text-xs text-legacy-muted">
+              {pasteCount} link{pasteCount === 1 ? "" : "s"} {pasteCount > MAX_ROWS && <span className="text-legacy-danger">— over the {MAX_ROWS} limit</span>}
             </span>
             <Button type="submit" busy={busy} disabled={!pasteCount || pasteCount > MAX_ROWS}>
               Add {pasteCount || ""} job{pasteCount === 1 ? "" : "s"}
@@ -154,12 +154,12 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
           </div>
         </form>
       ) : (
-        <div className="mt-6 rounded-3xl border border-line-strong bg-white p-4 text-left">
+        <div className="mt-6 rounded-3xl border border-legacy-line-strong bg-white p-4 text-left">
           <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void onCsvFile(e.target.files?.[0])} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-medium text-ink">A CSV with a “url” column (or one link per row)</p>
-              {csvFileName && <p className="text-xs text-muted">{csvFileName}</p>}
+              <p className="text-sm font-medium text-legacy-ink">A CSV with a “url” column (or one link per row)</p>
+              {csvFileName && <p className="text-xs text-legacy-muted">{csvFileName}</p>}
             </div>
             <Button type="button" variant="secondary" onClick={() => fileInput.current?.click()} busy={busy && !csvRows}>
               Choose file
@@ -168,18 +168,18 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
 
           {csvRows && (
             <div className="mt-4">
-              <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+              <ul className="max-h-64 divide-y divide-legacy-line overflow-y-auto rounded-xl border border-legacy-line">
                 {csvRows.map((r) => (
                   <li key={r.rowNo} className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <span className="w-6 shrink-0 text-xs text-muted">{r.rowNo}.</span>
-                    {r.valid ? <CheckCircle2 size={14} className="shrink-0 text-accent" /> : <AlertTriangle size={14} className="shrink-0 text-danger" />}
-                    <span className="min-w-0 flex-1 truncate">{r.url || <span className="text-muted">(empty)</span>}</span>
-                    {!r.valid && <span className="shrink-0 text-xs text-danger">{r.reason}</span>}
+                    <span className="w-6 shrink-0 text-xs text-legacy-muted">{r.rowNo}.</span>
+                    {r.valid ? <CheckCircle2 size={14} className="shrink-0 text-legacy-accent" /> : <AlertTriangle size={14} className="shrink-0 text-legacy-danger" />}
+                    <span className="min-w-0 flex-1 truncate">{r.url || <span className="text-legacy-muted">(empty)</span>}</span>
+                    {!r.valid && <span className="shrink-0 text-xs text-legacy-danger">{r.reason}</span>}
                   </li>
                 ))}
               </ul>
               <div className="mt-3 flex items-center justify-between gap-3">
-                <span className="text-xs text-muted">
+                <span className="text-xs text-legacy-muted">
                   {validCsvCount} of {csvRows.length} row{csvRows.length === 1 ? "" : "s"} will be imported
                 </span>
                 <Button type="button" busy={busy} disabled={!validCsvCount} onClick={confirmCsv}>
@@ -195,14 +195,14 @@ export function AddJobsPanel({ onImported }: { onImported: (jobs: Job[]) => void
 
       {results && (
         <div className="mx-auto mt-5 max-w-xl text-left">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Processing status</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-legacy-muted">Processing status</p>
           <ul className="grid gap-2">
             {results.map((r) => (
-              <li key={r.id} className="flex items-start gap-2.5 rounded-xl border border-line bg-card px-3 py-2.5 text-sm">
-                {busy ? <Loader2 size={15} className="mt-0.5 shrink-0 animate-spin text-muted" /> : <span className="mt-0.5 shrink-0"><DecisionIcon decision={r.decision} /></span>}
+              <li key={r.id} className="flex items-start gap-2.5 rounded-xl border border-legacy-line bg-legacy-card px-3 py-2.5 text-sm">
+                {busy ? <Loader2 size={15} className="mt-0.5 shrink-0 animate-spin text-legacy-muted" /> : <span className="mt-0.5 shrink-0"><DecisionIcon decision={r.decision} /></span>}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{r.job ? `${r.job.title || "Job posting"} — ${r.job.company}` : r.originalUrl}</span>
-                  <span className="block truncate text-xs text-muted">{r.reason || DECISION_TEXT[r.decision]}</span>
+                  <span className="block truncate text-xs text-legacy-muted">{r.reason || DECISION_TEXT[r.decision]}</span>
                 </span>
               </li>
             ))}

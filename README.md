@@ -19,6 +19,8 @@ automatic submission in favor of two binding rules: **you supply every job URL, 
 
 </div>
 
+> **A new app shell** (Overview, Job Workspace, Resume Studio, Application Tracker, Review Center, AI Analytics and more — `/overview`, not yet linked from this page's "Open Workspace" button, which still opens the original `/app` workspace below) was added in Phase 7 alongside the existing workspace, with its own design system and a fully synthetic, client-side **Demo Mode** for showing the product with no API key or database at all. See [docs/PHASE_7_REPORT.md](docs/PHASE_7_REPORT.md).
+
 ## Demo
 
 <a href="docs/media/roleflow-demo.mp4"><img src="docs/media/roleflow-demo.gif" alt="Demo: tailoring a resume and the browser agent filling a real application" width="100%" /></a>
@@ -147,6 +149,7 @@ npm run dev          # http://127.0.0.1:3000
 npm run check        # lint + typecheck + tests
 npm run build        # production build
 npm test             # 154 Playwright tests (no API key needed — the AI engine runs on a mock provider in tests)
+npm run test:frontend # 29 Playwright tests against a real browser (Phase 7 UI/accessibility) — no database needed
 ```
 
 `GET /api/health` is a plain liveness check; `GET /api/ready` reports database/Redis
@@ -167,6 +170,9 @@ CI (`.github/workflows/`) runs on every push and pull request to `main`:
 
 ```
 app/            workspace UI and API route handlers (incl. /api/health, /api/ready, /api/ai/*)
+                app/app/ is the original workspace; app/(shell)/ is the new Phase 7 app shell
+components/     Phase 7 design system (components/ui/), feature components, Demo Mode
+lib/demo/       Phase 7 Demo Mode: synthetic dataset, mutable overlay, demoFetch() request router
 lib/jobs        ATS adapters, manual URL/CSV ingestion, match analysis
 lib/resume      parsing, tailoring, PDF rendering
 lib/agent       browser agent: page snapshot, actions, runner

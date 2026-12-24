@@ -49,6 +49,18 @@ or auto-submit bot.** See `docs/` for the full review packet:
   (`lib/tracker.ts`)
 - `docs/PHASE_6_REPORT.md` — the full Phase 6 implementation report: architecture,
   security regression tests, measured performance, verification, limitations
+- `docs/DESIGN_SYSTEM.md` — the Phase 7 design tokens + 33-component library
+  (`components/ui/`), the `-text` color-token split and why it exists
+- `docs/FRONTEND_ARCHITECTURE.md` — the Phase 7 app shell's module map: the
+  12 `app/(shell)/` pages, navigation, command palette, polling
+- `docs/DEMO_MODE.md` — the Phase 7 fully-synthetic, client-side-only
+  demonstration mode (`lib/demo/`, `components/demo/`) — how it's isolated
+  from the real backend and two real isolation bugs found and fixed
+- `docs/ACCESSIBILITY.md` — the Phase 7 axe-core WCAG 2A/2AA audit: method,
+  every finding and fix, what's automated vs. manually spot-checked
+- `docs/VISUAL_QA.md` — the Phase 7 screenshot-based visual verification:
+  real defects found and fixed, investigated-and-ruled-out false alarms
+- `docs/PHASE_7_REPORT.md` — the full Phase 7 implementation report
 
 ## Mandatory rules (non-negotiable, not configurable)
 
@@ -107,13 +119,46 @@ is a reserved `ExecutionMode` value that is rejected at four independent layers
 `lib/agent/runner.ts` path, `LIVE_SUBMISSION_ENABLED`, and every Phase 2/3 safety
 control above remain completely untouched by this phase.
 
+**As of Phase 7 (2026-12-24), a new `app/(shell)/` frontend (12 pages, a
+33-component design system, a command palette, and a fully client-side Demo
+Mode) was added alongside the unchanged Phase 2–6 `/app` workspace** — see
+"Phase 7 — frontend redesign" below and `docs/FRONTEND_ARCHITECTURE.md`/
+`docs/DESIGN_SYSTEM.md`/`docs/DEMO_MODE.md`/`docs/ACCESSIBILITY.md`/
+`docs/VISUAL_QA.md`/`docs/PHASE_7_REPORT.md`. **This is a presentation-layer
+addition** — no Prisma model/schema, workflow transition, or
+approval/execution/reconciliation rule from any phase above changed. Nearly
+every page calls an API route a prior phase already built; 5 new, thin,
+read-only (or revoke-only) routes were added only where no read surface
+existed yet (AI analytics, browser telemetry, profile versions,
+approved-answer memory), each wrapping existing or newly-added pure query
+functions with no new mutation path or safety check (`docs/PHASE_7_REPORT.md`
+§2). `LIVE_SUBMISSION_ENABLED` remains `false`; Demo Mode never reaches the
+real backend at all (verified by a regression test), so it cannot be used
+to bypass anything either.
+
 ## Repo layout
 
 ```
 app/
   api/            route handlers (see below)
-  app/             workspace UI (React client), polls the API
+  app/             legacy Phase 2–6 workspace UI (React client), polls the API — unchanged by Phase 7
+  (shell)/         Phase 7 app shell — layout.tsx + 12 pages (overview, jobs, jobs/add,
+                   jobs/[id], applications, review, review/[id], resume, browser,
+                   analytics, profile, settings) — see docs/FRONTEND_ARCHITECTURE.md
+components/
+  ui/              Phase 7 design-system primitives (33 components) — see docs/DESIGN_SYSTEM.md
+  shell/           sidebar, topbar, command palette, mobile nav, breadcrumbs, page header,
+                   nav-config.ts (single source of truth for the 10 primary nav items),
+                   use-system-status.ts (sidebar badge/health poll — routes through useApiFetch())
+  demo/            Phase 7 Demo Mode — demo-mode-provider.tsx, use-api-fetch.ts (every page's
+                   only data-access path), demo-banner.tsx — see docs/DEMO_MODE.md
+  jobs/, resume/, tracker/, review/, browser/, profile/   feature-specific Phase 7 components
 lib/
+  demo/            Phase 7 Demo Mode's synthetic data layer — dataset.ts (seeded PRNG, 20 jobs,
+                   14-workflow-state STATE_PLAN), store.ts (mutable overlay + the only
+                   overlay-aware findDemoApplication()), details.ts, system.ts, router.ts
+                   (demoFetch() — pattern-matches every real API route; never issues real
+                   network I/O) — see docs/DEMO_MODE.md
   ai.ts            OpenAI client + structured() helper (no web-search tool — see below)
   config.ts        env-driven settings (model, data dir, browser channel, caps, live-submission flag)
   db.ts            runtime PrismaClient (@prisma/adapter-pg driver adapter)
@@ -162,25 +207,30 @@ prisma/            schema.prisma, migrations/, prisma.config.ts, seed.ts
 scripts/           migrate-json-to-postgres.ts — one-time JSON→Postgres migration
 public/landing/    static marketing page (not yet updated for Phase 2/3 — see
                    docs/PHASE_2_REPORT.md's follow-ups)
-tests/             Playwright tests: form-filling engine, url-safety, manual import, approval gate,
-                   database, workflow, queue, resilience, migration, ai-gateway, ai-matching,
-                   ai-retrieval, ai-validate, ai-screening, ai-orchestrator, ai-eval,
-                   browser-detection, browser-inspection, browser-sessions, browser-mapping,
-                   browser-plan, browser-eval, browser-fixture-fill, e2e-pipeline,
-                   review-approval-execution, approval-security, review-approval-api,
-                   phase6-performance
+tests/             Playwright tests (backend, isolated Postgres/Redis): form-filling engine,
+                   url-safety, manual import, approval gate, database, workflow, queue,
+                   resilience, migration, ai-gateway, ai-matching, ai-retrieval, ai-validate,
+                   ai-screening, ai-orchestrator, ai-eval, browser-detection, browser-inspection,
+                   browser-sessions, browser-mapping, browser-plan, browser-eval,
+                   browser-fixture-fill, e2e-pipeline, review-approval-execution,
+                   approval-security, review-approval-api, phase6-performance
+  frontend/        Phase 7 real-browser Playwright tests (no DB — playwright.frontend.config.ts,
+                   `npm run test:frontend`, never `npm test`): shell-navigation.spec.ts,
+                   accessibility.spec.ts — see docs/TESTING_STRATEGY.md's Phase 7 section
 video/             separate Remotion project (demo video), own package.json/lockfile — not
                    part of the main app's dependency graph or CI; out of scope for this audit
 docs/              the six review documents, SBOM/audit snapshots, docs/PHASE_2_REPORT.md,
                    docs/PHASE_3_REPORT.md, docs/PHASE_4_REPORT.md, docs/PHASE_5_REPORT.md,
-                   docs/PHASE_5_5_REPORT.md, docs/PHASE_6_REPORT.md,
+                   docs/PHASE_5_5_REPORT.md, docs/PHASE_6_REPORT.md, docs/PHASE_7_REPORT.md,
                    docs/AI_ARCHITECTURE.md, docs/LLM_PROVIDERS.md, docs/AI_EVALUATION.md,
                    docs/PROMPT_MANAGEMENT.md, docs/BROWSER_AUTOMATION_AUDIT.md,
                    docs/BROWSER_ARCHITECTURE.md, docs/ATS_ADAPTERS.md, docs/FORM_MAPPING.md,
                    docs/BROWSER_SAFETY.md, docs/BROWSER_EVALUATION.md,
                    docs/APPROVAL_ARCHITECTURE.md, docs/SUBMISSION_ENGINE.md,
                    docs/RECONCILIATION.md, docs/APPLICATION_TRACKER.md,
-                   docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
+                   docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md,
+                   docs/DESIGN_SYSTEM.md, docs/FRONTEND_ARCHITECTURE.md, docs/DEMO_MODE.md,
+                   docs/ACCESSIBILITY.md, docs/VISUAL_QA.md, docs/UI_AUDIT.md, screenshots/
 docker-compose.yml, Dockerfile.worker   PostgreSQL, Redis and an opt-in worker container
 ```
 
@@ -513,6 +563,63 @@ sub-documents in `docs/APPROVAL_ARCHITECTURE.md`, `docs/SUBMISSION_ENGINE.md`,
 - **Not committed or pushed** — both Phase 5.5 and Phase 6 remain working-tree-only
   pending the user's explicit go-ahead, per standing instructions.
 
+## Phase 7 — frontend redesign (2026-12-24)
+
+A presentation-layer-only addition: a new `app/(shell)/` route tree (12
+pages), a 33-component design system (`components/ui/`), a command palette,
+and a fully client-side Demo Mode — see `docs/FRONTEND_ARCHITECTURE.md`,
+`docs/DESIGN_SYSTEM.md`, `docs/DEMO_MODE.md`, `docs/ACCESSIBILITY.md`,
+`docs/VISUAL_QA.md` and `docs/PHASE_7_REPORT.md` for full detail.
+
+- **Additive, not a rewrite.** The legacy Phase 2–6 workspace (`app/app/`)
+  is completely unchanged and still reachable at `/app`; the new shell lives
+  at `/overview` and 11 sibling routes. No Prisma model, workflow
+  transition, queue, approval/execution/reconciliation rule, or safety check
+  from any prior phase changed — every new page calls the exact same API
+  routes those phases already built. Known gap: the landing page's CTAs
+  still link to `/app`, not `/overview`.
+- **An original design-token set and component library**, not copied from
+  any existing product — semantic HSL tokens (`app/globals.css`), a
+  `-text`/base split for colors that serve as both solid-fill-button text
+  and literal inline text (`docs/DESIGN_SYSTEM.md`), built on unstyled Radix
+  UI primitives in the shadcn/ui compose-your-own pattern but with its own
+  palette and component surface.
+- **Demo Mode (`lib/demo/`, `components/demo/`) is fully synthetic and
+  client-side-only** — `useApiFetch()` is the single data-access path every
+  page uses; when enabled it routes through `demoFetch()`, which never
+  issues a real network request at all, serving a seeded 20-job dataset
+  instead. No API key, no Postgres/Redis, no real employer or LLM contact
+  of any kind. **Two real isolation bugs were found and fixed this phase**:
+  `findDemoApplication()` originally bypassed the mutable demo-data overlay
+  entirely (granting approval never visibly took effect); two shell hooks
+  (`use-system-status.ts`, `topbar.tsx`) called `fetch()` directly instead
+  of `useApiFetch()`, silently leaking real-backend reads into a Demo Mode
+  session. Both are now also covered by a regression test asserting zero
+  real `/api/*` requests occur anywhere in Demo Mode.
+- **WCAG 2A/2AA verified with axe-core**, not eyeballed — `docs/ACCESSIBILITY.md`
+  documents the method, every real finding (a Radix-`Tabs`-as-segmented-
+  control `aria-controls` bug, three distinct color-contrast root causes, two
+  missing `aria-label`s) and its fix. Zero violations across all 12 pages ×
+  both themes, desktop (24 automated tests, `npm run test:frontend`) and
+  mobile (manually verified clean, not yet in the automated suite).
+- **A real, separate Playwright config and command** (`playwright.frontend.config.ts`,
+  `npm run test:frontend`, 29 tests) — deliberately not part of `npm run
+  check`/`npm test`, since Demo Mode needs no database at all and folding a
+  real-browser suite into the fast backend feedback loop would slow it down
+  for no benefit. The main `playwright.config.ts` gained `testIgnore:
+  "**/frontend/**"` after this new suite was briefly auto-discovered and run
+  against the wrong config — a real regression caught and fixed before being
+  reported as done.
+- **Visual verification against real renders**, not just passing tests —
+  48 screenshots (`docs/screenshots/{desktop,mobile}/{light,dark}/`) and a
+  full scripted product walkthrough found and fixed real defects (two chart-
+  rendering bugs, a demo-data date-clustering bug, a Review Center panel
+  stuck showing "Grant approval" for an already-submitted application, a
+  mobile banner overflow) — see `docs/VISUAL_QA.md`, including what was
+  investigated and correctly ruled out as a false alarm.
+- **Not committed or pushed** — Phase 7 remains working-tree-only pending
+  the user's explicit go-ahead, per standing instructions.
+
 ## Dependency / security status (Phase 2, 2026-12-23)
 
 - Node `v24.17.0`, npm `12.0.1` — satisfies the `engines.node >=20.9.0` constraint.
@@ -576,6 +683,10 @@ npm run typecheck   # next typegen && tsc --noEmit
 npm run build       # next build
 npm test            # playwright test (needs Postgres+Redis running — see below)
 npm run check       # lint && typecheck && test
+npm run test:frontend   # playwright test --config=playwright.frontend.config.ts — Phase 7
+                        # real-browser/accessibility tests (tests/frontend/), no DB needed,
+                        # deliberately NOT part of `npm run check`/`npm test` — see
+                        # docs/TESTING_STRATEGY.md's Phase 7 section
 npm audit --json    # dependency scan — re-run before any release decision
 npm sbom --sbom-format cyclonedx   # regenerate the SBOM
 
@@ -603,6 +714,14 @@ Redis logical DB on that running Postgres/Redis, never the real dev database or
 `AI_PROVIDER_DEFAULT=mock` so every test exercises only the deterministic mock LLM
 provider — never a real, paid OpenAI/Anthropic/Ollama call. Full setup walkthrough:
 `docs/LOCAL_DEVELOPMENT.md`.
+
+`npm run test:frontend` (29 tests: 5 shell-navigation + 24 accessibility, both
+`tests/frontend/`) runs against a real `npm run dev` server
+(`playwright.frontend.config.ts` starts it automatically if not already
+running) with Demo Mode pre-enabled — **no database required at all**, since
+Demo Mode is pure client-side synthetic data. `npm test`'s own
+`playwright.config.ts` has `testIgnore: "**/frontend/**"` so the two suites
+never collide.
 
 ## Environment
 
@@ -685,3 +804,31 @@ print its contents in logs, commit messages, or chat.
   database/Redis/external-service client at module scope, use the same lazy,
   unconditionally-cached pattern, and verify it by running `npm run build`
   with the relevant env var unset, not just by reading the code.
+- Every `app/(shell)/**` page or `components/**` client component must call
+  `useApiFetch()` (`components/demo/use-api-fetch.ts`), never `fetch()`
+  directly, for any call to a real `/api/*` route — a raw `fetch()` silently
+  bypasses Demo Mode and leaks a real-backend read/write into what should be
+  an isolated synthetic session (two real instances of exactly this were
+  found and fixed in Phase 7; see `docs/DEMO_MODE.md`). A new background
+  poll or one-off data fetch is not an exception.
+- Any new `lib/demo/*.ts` lookup over `DemoApplication` state must read
+  through `lib/demo/store.ts`'s overlay-aware accessors
+  (`getDemoApplications()`/`findDemoApplication()`), never index directly
+  into `lib/demo/dataset.ts`'s static `DEMO_APPLICATIONS` array — doing so
+  silently un-does any mutation `patchDemoApplication()` made (this exact
+  bug shipped once this phase and was fixed; see `docs/DEMO_MODE.md`).
+- `tests/frontend/**` stays on `playwright.frontend.config.ts`
+  (`npm run test:frontend`), never `npm test`/`playwright.config.ts` — the
+  latter's `testIgnore: "**/frontend/**"` exists specifically to prevent
+  this suite from being auto-discovered and run against the wrong config
+  (no `baseURL`/`webServer`, no isolated test database). Do not remove that
+  `testIgnore` line, and do not add `npm run test:frontend` to `npm run
+  check` — see `docs/TESTING_STRATEGY.md`'s Phase 7 section for why they're
+  deliberately kept apart.
+- Any new color usage must follow `docs/DESIGN_SYSTEM.md`'s `-text`/base
+  token split (a solid-fill button/badge background uses the base token; a
+  literal inline-text or text-on-tint-background usage uses the `-text`
+  variant) — verify a new or changed color value with the same WCAG
+  luminance/contrast-ratio method `docs/ACCESSIBILITY.md` documents, not by
+  eye. Run `npm run test:frontend` (includes the 24 axe-core accessibility
+  tests) before considering any visual change to a shell page done.

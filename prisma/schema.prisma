@@ -440,7 +440,7 @@ model Document {
 /// can never be confused with (or silently promoted into) a real submitted
 /// application. `live` exists as a typed possibility for the still-future
 /// verified-receipt model, but every code path that could act on it fails
-/// closed today — see lib/browser/execution/liveExecutor.ts and
+/// closed today — see lib/execution/liveExecutor.ts and
 /// docs/SUBMISSION_ENGINE.md.
 enum ExecutionMode {
   simulated
@@ -487,7 +487,7 @@ model Review {
 /// One active grant per review. Edits create a new Draft + Review, which
 /// leaves this grant orphaned (never reused) — see Application.currentReviewId.
 /// `mode` is fixed at grant time and re-checked, not re-decided, at dispatch —
-/// see lib/browser/execution/dispatch.ts.
+/// see lib/execution/dispatch.ts.
 model Approval {
   id         String        @id @default(uuid())
   reviewId   String        @unique

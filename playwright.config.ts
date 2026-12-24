@@ -6,6 +6,10 @@ import { defineConfig, devices } from "@playwright/test";
 // and queue-touching tests must run serially.
 export default defineConfig({
   testDir: "./tests",
+  // tests/frontend/** is a separate suite (playwright.frontend.config.ts) that
+  // drives a real browser against a running dev server — it has no baseURL or
+  // webServer here, so it must never be picked up by this config.
+  testIgnore: "**/frontend/**",
   globalSetup: "./tests/global-setup.ts",
   workers: 1,
   forbidOnly: !!process.env.CI,
