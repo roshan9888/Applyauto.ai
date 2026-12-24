@@ -89,3 +89,19 @@ export async function createProfileVersionSnapshot(ownerId: string) {
 export async function verifyProfileVersion(versionId: string) {
   return prisma.profileVersion.update({ where: { id: versionId }, data: { verifiedAt: new Date() } });
 }
+
+/**
+ * Returns the current ProfileVersion for evidence retrieval and matching
+ * (Phase 4), creating a fresh snapshot only if none exists yet or the live
+ * CandidateProfile has changed since the last one — so calling this on
+ * every match/tailor request doesn't churn a new version (and new Facts)
+ * each time nothing changed.
+ */
+export async function ensureCurrentProfileVersion(ownerId: string) {
+  const candidateProfile = await prisma.candidateProfile.findUniqueOrThrow({ where: { ownerId } });
+  const latest = candidateProfile.currentVersionId
+    ? await prisma.profileVersion.findUnique({ where: { id: candidateProfile.currentVersionId } })
+    : null;
+  if (latest && latest.createdAt >= candidateProfile.updatedAt) return latest;
+  return createProfileVersionSnapshot(ownerId);
+}

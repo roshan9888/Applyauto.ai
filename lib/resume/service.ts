@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
 import { UserFacingError } from "../ai";
+import { getCurrentOwnerId } from "../owner";
 import { addResumeVersion, getProfile, resumeFilePath, saveProfile } from "../store";
 import type { Job, ResumeVersion } from "../types";
 import { extractResumeText, structureResume } from "./parse";
@@ -41,12 +42,13 @@ export async function uploadResume(buffer: Buffer, fileName: string, mimeType: s
   return { profile, version };
 }
 
-export async function tailorForJob(job: Job) {
+export async function tailorForJob(job: Job, params?: { applicationId?: string }) {
   const profile = await getProfile();
   if (!profile.resume) throw new UserFacingError("Upload your resume first.");
   if (!job.description) throw new UserFacingError("This job has no description to tailor against.");
 
-  const out = await tailorResume(profile.resume, profile.resumeText, job);
+  const ownerId = await getCurrentOwnerId();
+  const out = await tailorResume(profile.resume, profile.resumeText, job, { ownerId, applicationId: params?.applicationId });
   const id = randomUUID();
   const base = `${safe(profile.resume.name)}_Resume`;
   const fileName = `${id}/${base}.pdf`;

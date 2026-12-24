@@ -20,13 +20,23 @@ silent rewrite:
 | States: `PREPARING`, `READY_FOR_REVIEW`, `SKIPPED`, `UNKNOWN`, `SUBMITTED` (implied) | `WorkflowState` enum: `IMPORTED, QUEUED, PROCESSING, ANALYZED, NEEDS_INPUT, DOCUMENTS_READY, READY_FOR_REVIEW, APPROVED, SUBMITTING, SUBMITTED, UNKNOWN, FAILED, SKIPPED, CANCELLED` | Phase 3's instructions enumerated this exact 14-state list literally; implemented as given rather than the proposal's shorter sketch. `PROCESSING -> READY_FOR_REVIEW` is also a direct edge (not only via `ANALYZED`/`DOCUMENTS_READY`), since Phase 3's runner doesn't yet wire the full matching/tailoring pipeline that would populate those as distinct stops — Phase 4 scope; both routes are valid so Phase 4 can add the longer one without a schema change. |
 | `Job.id` implied UUID (via "UUID primary keys") | `Job.id` is still the Phase 1/2 deterministic string (e.g. `web-acd32841-5d3`) | Changing `Job`'s id type would be invasive across the whole codebase for a capability (true multi-tenant Job identity) outside this phase's target: one local candidate. **Known limitation, not silently accepted:** the `(ownerId, provider, tenant, externalId)` unique index is correctly owner-scoped, but the primary key itself is not, so two different owners cannot both hold a `Job` row for the identical external posting today. Tested and documented explicitly in `tests/database.spec.ts`. A real fix needs a surrogate-key schema migration. |
 | `approvals`, `attempts` reconciliation fully wired into live dispatch | `Approval`/`Attempt` modeled and migrated; nothing in the live runner creates or consumes them yet | The verified-receipt dispatch model these tables exist for is explicitly Phase 5/6 scope (`docs/IMPLEMENTATION_PLAN.md`); Phase 3 keeps live submission behind an additional, independent kill switch (`LIVE_SUBMISSION_ENABLED`, default `false`) rather than wiring partial, unverified dispatch logic ahead of that model. |
-| `profile_versions`/`facts` wired into matching/tailoring | Modeled, migrated, and the creation/verification capability is implemented (`lib/repo/profile.ts`) and tested; not yet called from matching or tailoring | Evidence-linked matching/tailoring/review snapshots are explicitly Phase 4 scope (`docs/IMPLEMENTATION_PLAN.md` Week 4). |
+| `profile_versions`/`facts` wired into matching/tailoring | **Done in Phase 4** — `lib/ai/retrieval.ts`/`lib/ai/matching.ts`/`lib/ai/resumeTailoring.ts` read `Fact` rows for the candidate's current `ProfileVersion` (`ensureCurrentProfileVersion()`) | Was Phase 4 scope (`docs/IMPLEMENTATION_PLAN.md` Week 4); now complete, see `docs/PHASE_4_REPORT.md`. |
+| `drafts.answers_ref`/`match_ref` | **Done in Phase 4** as `MatchResult` (own table, not an inline ref) + `Draft.validationStatus`/`validationReport` + `ApplicationAnswer` rows keyed to a `Draft` | `MatchResult` was added as its own table rather than an inline JSON ref on `Draft`, since it's also read independently by the match-analysis API route; `answers_ref` became the existing Phase 3 `ApplicationAnswer` table's `draftId` foreign key rather than a new ref column. |
 
 Everything else in this document — the logical schema's intent, the six
 transition rules, and the migration/retention principles — is implemented as
-originally proposed. See `docs/PHASE_3_REPORT.md` for the full changed-files
-list and `docs/LOCAL_DEVELOPMENT.md`/`docs/DATABASE_MIGRATION.md` for how to
-run and migrate into it.
+originally proposed. See `docs/PHASE_3_REPORT.md`/`docs/PHASE_4_REPORT.md` for
+the full changed-files lists and `docs/LOCAL_DEVELOPMENT.md`/
+`docs/DATABASE_MIGRATION.md` for how to run and migrate into it.
+
+Phase 4 also added four tables not in the original proposal, all additive —
+`job_analyses` (cached `JobAnalysisAgent` output, keyed by job + prompt version
++ description digest), `match_results` (the deterministic match engine's output,
+keyed by application + profile version + job analysis), `ai_usage_events` (per-call
+provider/model/task/tokens/cost/duration/retry/cache-hit accounting), and
+`approved_answers` (the screening-answer memory, owner- and optionally
+company-scoped). None of these replace or alter a proposed table — see
+`docs/AI_ARCHITECTURE.md` for their role.
 
 The [upstream store](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/store.ts) uses files and process-local write coordination. Use PostgreSQL for authorization and work history, private encrypted storage for documents, and Redis only for replaceable work references.
 

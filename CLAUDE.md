@@ -18,8 +18,12 @@ or auto-submit bot.** See `docs/` for the full review packet:
 - `docs/DATABASE_DESIGN.md` — proposed Postgres/Prisma schema and state machine
 - `docs/SECURITY.md` — findings S1–S5 + dependency audit
 - `docs/TESTING_STRATEGY.md` — required test gates T1–T9
-- `docs/IMPLEMENTATION_PLAN.md` — proposed 8-week sequence (Weeks 1–3 complete; see
-  `docs/PHASE_2_REPORT.md` and `docs/PHASE_3_REPORT.md`)
+- `docs/IMPLEMENTATION_PLAN.md` — proposed 8-week sequence (Weeks 1–4 complete; see
+  `docs/PHASE_2_REPORT.md`, `docs/PHASE_3_REPORT.md` and `docs/PHASE_4_REPORT.md`)
+- `docs/AI_ARCHITECTURE.md` — the Phase 4 AI intelligence engine's module map and design
+- `docs/LLM_PROVIDERS.md` — the four LLM providers (openai/anthropic/ollama/mock), config, health
+- `docs/AI_EVALUATION.md` — the AI evaluation framework; read before citing any of its numbers
+- `docs/PROMPT_MANAGEMENT.md` — prompt versioning and where each agent's instructions live
 
 ## Mandatory rules (non-negotiable, not configurable)
 
@@ -55,6 +59,17 @@ regardless of approval: `config.liveSubmissionEnabled()` (env
 strictly after the approval gate, pending the verified-receipt dispatch model
 (Phase 5/6 scope).
 
+**As of Phase 4 (2026-12-24), an AI intelligence engine (`lib/ai/`) adds**
+job-description analysis, deterministic/explainable job matching, evidence-grounded
+resume tailoring, cover-letter generation, screening-answer intelligence with an
+approved-answer memory, an independent factual-validation layer, and orchestration
+of all of the above through the existing Postgres/BullMQ/workflow infrastructure —
+see "Phase 4 — AI intelligence engine" below and `docs/AI_ARCHITECTURE.md`. Every
+Phase 2/3 safety control above is unchanged and still enforced by its original
+tests. `runAiPipeline()` never reaches `APPROVED`/`SUBMITTING`/`SUBMITTED` — it only
+ever lands an application at `READY_FOR_REVIEW` or `NEEDS_INPUT`, and
+`LIVE_SUBMISSION_ENABLED` still gates the actual submit click exactly as before.
+
 ## Repo layout
 
 ```
@@ -79,24 +94,35 @@ lib/
                    csv.ts (CSV preview parser), match.ts, details.ts, http.ts
   resume/          parse.ts (mammoth/unpdf), tailor.ts, render.ts, service.ts, schema.ts
   agent/           browser.ts, snapshot.ts, actions.ts, prompts.ts, runner.ts
+  ai/              Phase 4 AI intelligence engine — gateway.ts, providers/ (openai/anthropic/
+                   ollama/mock), config.ts, budget.ts, rateLimiter.ts, prompts.ts, skills.ts,
+                   embeddings.ts, jobAnalysis.ts, retrieval.ts, matching.ts, resumeTailoring.ts,
+                   coverLetter.ts, screening.ts, answerMemory.ts, validate.ts, orchestrator.ts,
+                   eval/ (fixtures.ts, metrics.ts, run.ts) — see docs/AI_ARCHITECTURE.md
 prisma/            schema.prisma, migrations/, prisma.config.ts, seed.ts
 scripts/           migrate-json-to-postgres.ts — one-time JSON→Postgres migration
 public/landing/    static marketing page (not yet updated for Phase 2/3 — see
                    docs/PHASE_2_REPORT.md's follow-ups)
 tests/             Playwright tests: form-filling engine, url-safety, manual import, approval gate,
-                   database, workflow, queue, resilience, migration
+                   database, workflow, queue, resilience, migration, ai-gateway, ai-matching,
+                   ai-retrieval, ai-validate, ai-screening, ai-orchestrator, ai-eval
 video/             separate Remotion project (demo video), own package.json/lockfile — not
                    part of the main app's dependency graph or CI; out of scope for this audit
 docs/              the six review documents, SBOM/audit snapshots, docs/PHASE_2_REPORT.md,
-                   docs/PHASE_3_REPORT.md, docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
+                   docs/PHASE_3_REPORT.md, docs/PHASE_4_REPORT.md, docs/AI_ARCHITECTURE.md,
+                   docs/LLM_PROVIDERS.md, docs/AI_EVALUATION.md, docs/PROMPT_MANAGEMENT.md,
+                   docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
 docker-compose.yml, Dockerfile.worker   PostgreSQL, Redis and an opt-in worker container
 ```
 
 Route handlers: `applications/*` (start/poll/reply to a browser-agent run, approval-gated),
 `jobs/import` (batch manual URL ingestion), `jobs/import/preview` (CSV preview, no network),
-`jobs/[id]`, `jobs/[id]/match`, `jobs/[id]/tailor`, `profile/*`, `resume/*`,
-`browser` (screenshot/status), `health` (liveness), `ready` (readiness). There is no
-`autopilot` or `jobs/search` route — removed.
+`jobs/[id]`, `jobs/[id]/match` (Phase 4 deterministic match engine), `jobs/[id]/tailor`
+(Phase 4 evidence-grounded tailoring + validation), `jobs/[id]/screening` (Phase 4 screening-
+answer preview), `profile/*`, `resume/*`, `browser` (screenshot/status), `health` (liveness),
+`ready` (readiness, now includes AI provider health), `ai/health` (Phase 4 provider/model
+status), `ai/cost-summary` (Phase 4 cost reporting). There is no `autopilot` or `jobs/search`
+route — removed.
 
 ## Phase 2 — scope violations resolved (2026-12-23)
 
@@ -177,8 +203,8 @@ setup in `docs/LOCAL_DEVELOPMENT.md`; the JSON→Postgres migration path in
 - **`CandidateProfile` is the live, editable master profile** (unchanged
   behavior, same shape as the old JSON `Profile`); `ProfileVersion` + `Fact`
   are immutable, evidenced snapshots taken from it on demand
-  (`lib/repo/profile.ts`). Not yet wired into matching/tailoring — that's
-  Phase 4.
+  (`lib/repo/profile.ts`). As of Phase 4, wired into matching/tailoring/
+  screening via `ensureCurrentProfileVersion()` and `lib/ai/retrieval.ts`.
 - **No automatic retry of application submissions.** BullMQ's retry/backoff/
   dead-letter machinery applies only to the 4 background queues (ingestion,
   extraction, resume parsing, document preparation) — there is no queue or
@@ -195,6 +221,72 @@ setup in `docs/LOCAL_DEVELOPMENT.md`; the JSON→Postgres migration path in
   transitive tree — `effect`/`mysql2`, both fixed only by a Prisma 8 major
   bump that breaks this app's self-hosted migration workflow; see
   `docs/PHASE_3_REPORT.md` §5–6 and the Phase 3 dependency note below).
+
+## Phase 4 — AI intelligence engine (2026-12-24)
+
+A multi-provider LLM gateway and seven AI agents were added entirely inside
+`lib/ai/`, with zero new npm dependencies. Full detail in
+`docs/AI_ARCHITECTURE.md`; providers in `docs/LLM_PROVIDERS.md`; the
+evaluation framework in `docs/AI_EVALUATION.md`; prompt versioning in
+`docs/PROMPT_MANAGEMENT.md`; the full implementation report in
+`docs/PHASE_4_REPORT.md`.
+
+- **`generateStructured()` (`lib/ai/gateway.ts`) is the only way any agent
+  calls a model.** It owns provider/model selection per task, budget
+  enforcement, rate limiting, bounded retries, an optional explicitly-opted-in
+  fallback provider, usage accounting (`AiUsageEvent`) and cancellation. Four
+  providers: `openai` (reuses the existing `openai` package), `anthropic` and
+  `ollama` (both plain `fetch`, no new SDK dependency — a deliberate
+  dependency-minimalism decision), and `mock` (deterministic, schema-driven,
+  used by every automated test).
+- **`tests/global-setup.ts` sets `AI_PROVIDER_DEFAULT=mock` globally** — this
+  is what makes "no paid API calls without explicit approval" true of the
+  whole test suite. Two Phase 1/2 call sites (`lib/jobs/match.ts`,
+  `lib/resume/tailor.ts`) called the real OpenAI client directly, bypassing
+  this; both were migrated onto the gateway during Phase 4 specifically to
+  close that gap before any test could exercise it. **Never add a new AI call
+  site that doesn't go through `generateStructured()`** — doing so silently
+  reopens this exact gap.
+- **The match score is a pure function, never an LLM judgment call.**
+  `lib/ai/matching.ts`'s `computeMatch()` combines six independently-explainable,
+  weighted, deterministic components with fixed arithmetic; eligibility
+  concerns are computed and returned separately from `score`. Do not let an
+  agent assign a final numeric score directly — if you need a new scoring
+  signal, add it as a new weighted component in `computeMatch()`, not as
+  something a model outputs and the system trusts.
+- **`lib/ai/validate.ts`'s `validateDraft()` is deterministic-first and
+  blocks readiness.** `runAiPipeline()` only reaches `READY_FOR_REVIEW` if
+  validation is `VERIFIED`/`NEEDS_REVIEW` and no field-backed screening
+  question is missing; `UNSUPPORTED`/`CONTRADICTORY` or missing information
+  routes to `NEEDS_INPUT` instead. An optional secondary LLM reviewer can only
+  escalate severity, never clear a deterministic finding.
+- **A model's cited fact ID is never trusted without checking it was actually
+  offered.** `lib/ai/screening.ts` and `lib/ai/coverLetter.ts` both filter
+  `citedFactIds` down to IDs present in the evidence list given to the model
+  before returning them — found necessary when the mock provider's generic
+  citation fabrication exposed that nothing else was checking this. Any new
+  generation function that accepts model-cited evidence IDs must apply the
+  same filter.
+- **Mock vs. real is a standing test-design principle, not a one-off fix.**
+  The mock provider synthesizes schema-valid but semantically arbitrary
+  content — it never reads its input. Any test asserting *specific extracted
+  or generated content* must call a pure/deterministic function directly
+  (e.g. `computeMatch()`, `classifyQuestion()`, `validateDraft()`'s
+  deterministic checks) with a hand-authored fixture, never through a
+  mock-backed `generateStructured()` call. Tests going through the mock may
+  only assert plumbing (caching, persistence, workflow transitions,
+  ownership, usage-event recording). See `docs/AI_EVALUATION.md`.
+- **`runAiPipeline()` (`lib/ai/orchestrator.ts`) never reaches
+  `APPROVED`/`SUBMITTING`/`SUBMITTED`.** It only drives an application to
+  `READY_FOR_REVIEW` or `NEEDS_INPUT`, using only workflow edges
+  `lib/workflow/engine.ts`'s `TRANSITIONS` table already allowed before
+  Phase 4 — no state-graph change was made. The approval gate in
+  `lib/agent/runner.ts` and `LIVE_SUBMISSION_ENABLED` are both untouched.
+- **Never hardcode model pricing.** Cost estimation (`lib/ai/budget.ts`)
+  reads `AI_PRICING_JSON`; an unconfigured model costs `$0` and is flagged
+  `costUnknown: true` rather than an invented figure.
+- `npm audit --json` is unchanged from the Phase 3 finding above — Phase 4
+  added zero new npm dependencies.
 
 ## Dependency / security status (Phase 2, 2026-12-23)
 
@@ -270,13 +362,16 @@ npx tsx lib/queue/worker.ts                   # run the worker directly (no Dock
 npx tsx scripts/migrate-json-to-postgres.ts --dry-run   # preview a JSON→Postgres migration
 ```
 
-All of lint/typecheck/build/test pass clean on this checkout as of Phase 3 (54/54
-tests), including the new database/workflow/queue/resilience/migration tests.
+All of lint/typecheck/build/test pass clean on this checkout as of Phase 4 (92/92
+tests: 54 Phase 1–3 + 38 new AI-engine tests), including the AI gateway, matching,
+retrieval, validation, screening, orchestrator and evaluation specs.
 `npx playwright install chromium` is required once before `npm test` works locally.
 **Tests now require `docker compose up -d postgres redis` to already be running** —
 `tests/global-setup.ts` creates its own isolated `applypilot_test` database and
 Redis logical DB on that running Postgres/Redis, never the real dev database or
-`data/` directory, and mocks `global.fetch` for ATS calls. Full setup walkthrough:
+`data/` directory, mocks `global.fetch` for ATS calls, and sets
+`AI_PROVIDER_DEFAULT=mock` so every test exercises only the deterministic mock LLM
+provider — never a real, paid OpenAI/Anthropic/Ollama call. Full setup walkthrough:
 `docs/LOCAL_DEVELOPMENT.md`.
 
 ## Environment
@@ -284,8 +379,13 @@ Redis logical DB on that running Postgres/Redis, never the real dev database or
 Copy `.env.example` to `.env.local`. `OPENAI_API_KEY` is required for anything that
 touches resume parsing, matching, tailoring, or the browser agent. `DATABASE_URL`
 and `REDIS_URL` are required as of Phase 3 — the app no longer runs without a
-reachable Postgres and Redis (see `docs/LOCAL_DEVELOPMENT.md`). Never commit
-`.env.local`; never print its contents in logs, commit messages, or chat.
+reachable Postgres and Redis (see `docs/LOCAL_DEVELOPMENT.md`). As of Phase 4,
+`AI_PROVIDER_DEFAULT`/`AI_PROVIDER_<TASK>` select which of `openai`/`anthropic`/
+`ollama`/`mock` each AI task uses (default `openai`); `ANTHROPIC_API_KEY`/
+`OLLAMA_BASE_URL` are only needed if a task is configured to use that provider;
+`AI_PRICING_JSON`/`AI_DAILY_BUDGET_USD`/`AI_MAX_COST_PER_APPLICATION_USD` are all
+optional — see `.env.example` and `docs/LLM_PROVIDERS.md` for the full list. Never
+commit `.env.local`; never print its contents in logs, commit messages, or chat.
 
 ## Working rules for Claude in this repo
 

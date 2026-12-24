@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ApplicationRun, Job, Profile, ResumeVersion } from "@/lib/types";
 import { api, errorText } from "./_components/api";
 import { AddJobsPanel } from "./_components/AddJobsPanel";
+import { AiStatusPanel } from "./_components/AiStatusPanel";
 import { History } from "./_components/History";
 import { JobList } from "./_components/JobList";
 import { JobPanel } from "./_components/JobPanel";
@@ -90,6 +91,8 @@ export default function Workspace() {
       />
 
       <ResumePanel profile={profile} versions={data?.versions ?? []} onChange={loadProfile} />
+
+      <AiStatusPanel />
 
       {shownRun && (
         <div className="mt-6">

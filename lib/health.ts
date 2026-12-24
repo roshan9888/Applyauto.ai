@@ -1,12 +1,16 @@
 import { prisma } from "./db";
 import { redisConnection } from "./queue/connection";
 import { getQueue, QUEUE_NAMES } from "./queue/queues";
+import { healthCheckAll } from "./ai/gateway";
 
 /** Phase 3 §8 observability: queue depth, worker health, retry counts,
  * failure reasons, database connectivity and recent workflow transitions,
- * aggregated for a single readiness check. */
+ * aggregated for a single readiness check. Phase 4 adds AI provider health
+ * (item 11) — informational only: an unreachable Anthropic/Ollama provider
+ * never flips `ready` false, since those are optional fallback providers,
+ * not required infrastructure like Postgres/Redis. */
 export async function checkReadiness() {
-  const [database, redis, queues, taskStatusCounts, recentFailures, recentTransitions, avgDurationMs] = await Promise.all([
+  const [database, redis, queues, taskStatusCounts, recentFailures, recentTransitions, avgDurationMs, aiProviders] = await Promise.all([
     checkDatabase(),
     checkRedis(),
     checkQueues(),
@@ -14,6 +18,7 @@ export async function checkReadiness() {
     recentFailureReasons(),
     recentWorkflowTransitions(),
     averageCompletedDurationMs(),
+    healthCheckAll().catch((err) => ({ error: String(err) })),
   ]);
 
   const ready = database.ok && redis.ok;
@@ -25,6 +30,7 @@ export async function checkReadiness() {
     workerHealth: { tasksByStatus: taskStatusCounts, averageProcessingDurationMs: avgDurationMs },
     recentFailures,
     recentWorkflowTransitions: recentTransitions,
+    aiProviders,
   };
 }
 

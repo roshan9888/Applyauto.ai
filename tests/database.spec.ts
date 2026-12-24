@@ -150,14 +150,21 @@ test.describe("profile versioning", () => {
       updatedAt: new Date().toISOString(),
     });
 
+    // Other spec files share this single bootstrapped owner (Phase 3 ships
+    // one local candidate, not multi-tenant test fixtures) and may already
+    // have created versions for it, so this asserts the increment relation
+    // the test actually cares about, not an absolute starting revision.
+    const candidateProfile = await prisma.candidateProfile.findUniqueOrThrow({ where: { ownerId } });
+    const priorCount = await prisma.profileVersion.count({ where: { profileId: candidateProfile.id } });
+
     const v1 = await createProfileVersionSnapshot(ownerId);
-    expect(v1.revision).toBe(1);
+    expect(v1.revision).toBe(priorCount + 1);
     const facts = await prisma.fact.findMany({ where: { profileVersionId: v1.id } });
     expect(facts.some((f) => f.category === "employment" && f.sourceRef === "resume.experience[0]")).toBe(true);
     expect(facts.some((f) => f.category === "screening_answer" && f.claim === "Great mission.")).toBe(true);
 
     const v2 = await createProfileVersionSnapshot(ownerId);
-    expect(v2.revision).toBe(2);
+    expect(v2.revision).toBe(priorCount + 2);
 
     const verified = await verifyProfileVersion(v1.id);
     expect(verified.verifiedAt).not.toBeNull();

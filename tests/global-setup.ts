@@ -37,6 +37,15 @@ export default async function globalSetup() {
   // real deployments use lib/queue/queues.ts's production defaults.
   process.env.QUEUE_DEFAULT_ATTEMPTS = "3";
   process.env.QUEUE_DEFAULT_BACKOFF_MS = "20";
+  // Phase 4: every AI test and the evaluation harness runs against the
+  // deterministic mock provider — never a real OpenAI/Anthropic/Ollama call
+  // (CLAUDE.md: "No paid API calls without explicit approval"). A test that
+  // specifically exercises a real provider's request-shaping logic
+  // overrides `provider` on its own generateStructured() call instead of
+  // relying on this default.
+  process.env.AI_PROVIDER_DEFAULT = "mock";
+  process.env.AI_MAX_RETRIES = "1";
+  process.env.AI_REQUEST_TIMEOUT_MS = "5000";
 
   await recreateTestDatabase();
   execFileSync("npx", ["prisma", "migrate", "deploy"], {

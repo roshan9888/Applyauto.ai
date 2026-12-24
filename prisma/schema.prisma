@@ -35,6 +35,8 @@ model User {
   importRows       ImportRow[]
   applications     Application[]
   auditEvents      AuditEvent[]
+  aiUsageEvents    AiUsageEvent[]
+  approvedAnswers  ApprovedAnswer[]
 
   @@map("users")
 }
@@ -221,9 +223,26 @@ model Job {
   importRows     ImportRow[]
   applications   Application[]
   resumeVersions ResumeVersion[]
+  analysis       JobAnalysis?
 
   @@unique([ownerId, provider, tenant, externalId])
   @@map("jobs")
+}
+
+/// Cached, structured JobAnalysisAgent output (docs/AI_ARCHITECTURE.md).
+/// Keyed uniquely per job so re-running match/tailor never re-spends an LLM
+/// call unless the prompt version or description changes (idempotent,
+/// version-aware cache — Phase 4's "AI workflow orchestration" item 10).
+model JobAnalysis {
+  id                String   @id @default(uuid())
+  jobId             String   @unique
+  job               Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  promptVersion     String
+  descriptionDigest String
+  result            Json
+  createdAt         DateTime @default(now())
+
+  @@map("job_analyses")
 }
 
 enum ImportSource {
@@ -307,9 +326,30 @@ model Application {
   agentRuns   AgentRun[]
   auditEvents AuditEvent[]
   checkpoint  WorkflowCheckpoint?
+  matchResult MatchResult?
 
   @@unique([ownerId, jobId])
   @@map("applications")
+}
+
+/// Persisted, explainable compatibility score (Phase 4's "Semantic job
+/// matching engine") — deterministic and reproducible from `result`, never
+/// an LLM-assigned raw score. One per application; re-analyzing overwrites
+/// it (the application itself, not this row, is the audit trail via
+/// AuditEvent).
+model MatchResult {
+  id               String      @id @default(uuid())
+  applicationId    String      @unique
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  profileVersionId String
+  jobAnalysisId    String
+  score            Int
+  confidence       String
+  result           Json
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@map("match_results")
 }
 
 model Draft {
@@ -322,6 +362,13 @@ model Draft {
   resumeVersionId  String?
   resumeVersion    ResumeVersion? @relation(fields: [resumeVersionId], references: [id], onDelete: SetNull)
   matchRef         Json?
+  // Factual-validation layer output (Phase 4's "Evidence and factual
+  // validation") against this draft's generated content — VERIFIED,
+  // NEEDS_REVIEW, UNSUPPORTED or CONTRADICTORY — plus the full per-claim
+  // report. An UNSUPPORTED/CONTRADICTORY draft blocks READY_FOR_REVIEW
+  // (enforced in lib/ai/orchestrator.ts, not by the database).
+  validationStatus String?
+  validationReport Json?
   createdAt        DateTime       @default(now())
 
   answers   ApplicationAnswer[]
@@ -572,6 +619,11 @@ enum QueueName {
   job_extraction
   resume_parsing
   document_preparation
+  // Phase 4: job analysis + matching + evidence retrieval + resume/cover-letter
+  // generation + screening answers + factual validation — the AI pipeline
+  // (lib/ai/orchestrator.ts), one queue since its steps run as one ordered,
+  // partly-concurrent job rather than independent retryable units.
+  ai_pipeline
 }
 
 enum TaskStatus {
@@ -602,6 +654,90 @@ model BackgroundTask {
 
   @@index([queue, status])
   @@map("background_tasks")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 — AI intelligence engine: provider/cost accounting and candidate-
+// approved answer memory. See docs/AI_ARCHITECTURE.md.
+// ---------------------------------------------------------------------------
+
+enum AiProviderName {
+  openai
+  anthropic
+  ollama
+  mock
+}
+
+enum AiTaskType {
+  job_analysis
+  matching
+  evidence_retrieval
+  resume_tailoring
+  cover_letter
+  screening_answer
+  validation
+}
+
+enum AiUsageStatus {
+  success
+  error
+  cancelled
+  budget_blocked
+}
+
+/// One row per model call (docs/PHASE_4_REPORT.md item 11 — "AI cost and
+/// performance monitoring"). Never stores raw prompt/response content —
+/// only the accounting fields — so this table itself never becomes a second
+/// place private candidate information leaks into.
+model AiUsageEvent {
+  id               String         @id @default(uuid())
+  ownerId          String
+  owner            User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  applicationId    String?
+  provider         AiProviderName
+  model            String
+  taskType         AiTaskType
+  promptVersion    String
+  inputTokens      Int
+  outputTokens     Int
+  estimatedCostUsd Float
+  durationMs       Int
+  retryCount       Int            @default(0)
+  cacheHit         Boolean        @default(false)
+  status           AiUsageStatus
+  errorMessage     String?
+  createdAt        DateTime       @default(now())
+
+  @@index([ownerId, createdAt])
+  @@index([ownerId, taskType, createdAt])
+  @@map("ai_usage_events")
+}
+
+/// Persistent approved-answer memory (Phase 4 item 9) — distinct from Fact:
+/// a Fact is raw candidate evidence, an ApprovedAnswer is a specific,
+/// candidate-approved *phrasing* for a specific question, reusable across
+/// applications unless `companySpecific`. Never auto-reused across an
+/// unrelated company without review (enforced in lib/ai/answerMemory.ts).
+model ApprovedAnswer {
+  id                 String    @id @default(uuid())
+  ownerId            String
+  owner              User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  question           String
+  normalizedQuestion String
+  answer             String
+  category           String
+  companySpecific    Boolean   @default(false)
+  companyName        String?
+  profileVersionId   String?
+  context            Json?
+  approvedAt         DateTime  @default(now())
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  updatedAt          DateTime  @updatedAt
+
+  @@index([ownerId, normalizedQuestion])
+  @@index([ownerId, category])
+  @@map("approved_answers")
 }
 
 /// Transactional outbox: a row here is written in the same transaction as

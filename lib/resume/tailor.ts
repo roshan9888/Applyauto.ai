@@ -1,15 +1,21 @@
-import { GROUNDING_RULES, structured } from "../ai";
+import { GROUNDING_RULES } from "../ai";
+import { generateStructured } from "../ai/gateway";
+import { PROMPT_VERSIONS } from "../ai/prompts";
 import type { Job, ResumeChange, ResumeData } from "../types";
 import { tailorSchema } from "./schema";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9+#.]/g, "");
 
 // The model rewrites; code restores facts (identity, employers, dates, education) and drops untraceable skills.
-export async function tailorResume(base: ResumeData, resumeText: string, job: Job) {
-  const out = await structured({
+export async function tailorResume(base: ResumeData, resumeText: string, job: Job, params: { ownerId: string; applicationId?: string }) {
+  const { data: out } = await generateStructured({
+    task: "resume_tailoring",
     schema: tailorSchema,
-    name: "tailored_resume",
-    effort: "medium",
+    schemaName: "tailored_resume",
+    promptVersion: PROMPT_VERSIONS.resume_tailoring,
+    ownerId: params.ownerId,
+    applicationId: params.applicationId,
+    reasoningEffort: "medium",
     instructions: `You tailor a candidate's resume to one specific job.
 ${GROUNDING_RULES}
 Allowed edits:

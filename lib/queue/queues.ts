@@ -3,7 +3,7 @@ import { redisConnection } from "./connection";
 
 // Must match the Prisma QueueName enum (prisma/schema.prisma) — BackgroundTask
 // rows and BullMQ queues share these names.
-export const QUEUE_NAMES = ["job_ingestion", "job_extraction", "resume_parsing", "document_preparation"] as const;
+export const QUEUE_NAMES = ["job_ingestion", "job_extraction", "resume_parsing", "document_preparation", "ai_pipeline"] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
 
 // Overridable so tests can exercise exhausted-retry/dead-letter behavior in

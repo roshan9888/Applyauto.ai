@@ -86,3 +86,27 @@ actual route handlers (`applications/*`, `jobs/import*`, `profile/*`,
 `resume/*`, `health`, `ready`) are the Phase 1/2 surface, unchanged, now
 backed by the database above instead of JSON files.
 
+## Implementation status (Phase 4, 2026-12-24)
+
+The "Model gateway" box in the proposed runtime diagram above is now
+implemented: `lib/ai/gateway.ts`'s `generateStructured()`, behind which sit four
+providers (openai/anthropic/ollama/mock) and seven agents (job analysis,
+matching, evidence retrieval, resume tailoring, cover letters, screening
+answers, factual validation). Full detail in `docs/AI_ARCHITECTURE.md`. This
+is additive to Phase 3's runtime, not a change to it:
+
+- The import route is still the only path that creates a posting record — the
+  AI engine only ever reads an already-imported `Job`, never creates one.
+- "A model may suggest text or field mappings and has no submission tool" is
+  unchanged and now also true of every Phase 4 agent — none of `lib/ai/*` has
+  any capability to act on a real application form; that remains exclusively
+  `lib/agent/*`'s job, gated by the unchanged approval mechanism.
+- The single-use dispatch worker / restricted network gateway / isolated form
+  inspector in the diagram remain Phase 5/6 scope, exactly as the Phase 3
+  status note above says — Phase 4 did not touch that boundary.
+- `runAiPipeline()` (`lib/ai/orchestrator.ts`) is the "preparation worker" box
+  made concrete for the AI-generation stage specifically: it reads a posting,
+  extracts requirements (`JobAnalysisAgent`), validates model output with Zod
+  schemas at every step, and renders a versioned draft (`Draft`/`Document`) —
+  exactly the proposal's own description of that box's job, now implemented.
+

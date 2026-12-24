@@ -200,7 +200,83 @@ Date: 2026-12-23.
       dispatch model (Phase 5/6), `Job.id` surrogate-key migration for true
       multi-tenancy, `public/landing/` and demo-media updates.
 
-## Week 4 — Evidence-linked matching/tailoring/review snapshots — not started
+## Week 4 — Evidence-linked matching/tailoring/review snapshots — **complete (Phase 4)**
+
+Plan text: *"Evidence-linked matching/tailoring/review snapshots."*
+See `docs/PHASE_4_REPORT.md` for the full writeup; `docs/AI_ARCHITECTURE.md`,
+`docs/LLM_PROVIDERS.md`, `docs/AI_EVALUATION.md` and `docs/PROMPT_MANAGEMENT.md`
+for design detail.
+
+Date: 2026-12-24.
+
+- [x] Multi-LLM provider gateway (`lib/ai/gateway.ts`): openai/anthropic/ollama/
+      mock behind one `generateStructured()` entry point, with budget enforcement,
+      per-provider rate limiting, bounded retries, optional explicitly-opted-in
+      fallback, usage accounting (`AiUsageEvent`), prompt versioning and
+      cancellation. No new npm dependency for Anthropic/Ollama (plain `fetch`).
+- [x] Job-description intelligence: `JobAnalysisAgent` (`lib/ai/jobAnalysis.ts`)
+      extracts a strongly-typed `JobAnalysisResult`, cached per
+      `(jobId, promptVersion, descriptionDigest)`, every requirement carrying a
+      `sourceExcerpt`, unknown fields left unspecified/zero rather than guessed.
+- [x] Semantic job matching: `computeMatch()` (`lib/ai/matching.ts`) — a pure,
+      deterministic, reproducible function (six weighted components, configurable
+      weights, eligibility evaluated separately from `score`), never an
+      LLM-assigned final score. pgvector evaluated and explicitly rejected for
+      this app's dataset size (`lib/ai/embeddings.ts`).
+- [x] Candidate evidence retrieval (`lib/ai/retrieval.ts`): hybrid
+      lexical+embedding retrieval over `Fact`, ownership enforced by query shape,
+      never returns another candidate's facts.
+- [x] AI resume tailoring (`lib/ai/resumeTailoring.ts` wrapping the existing,
+      unchanged `lib/resume/tailor.ts` guardrails): evidence-grounded, persists
+      an immutable `Draft`/`Document`/`DraftFact` revision per run.
+- [x] Evidence and factual validation (`lib/ai/validate.ts`): deterministic-first
+      checks (employment dates/titles, skills-in-source, numeric-metric
+      anchoring, fact-ID existence+support, stale-profile-version), an optional
+      secondary LLM reviewer that can only escalate severity, never clear a
+      deterministic finding.
+- [x] Personalized cover-letter generation (`lib/ai/coverLetter.ts`):
+      short/standard/custom variants, grounded only in offered evidence.
+- [x] Screening-answer intelligence (`lib/ai/screening.ts`): field-backed
+      categories (salary, work authorization, sponsorship, demographics, notice
+      period, availability, relocation) always come verbatim from the candidate's
+      own saved preferences or report `missing_information` — never generated,
+      never guessed.
+- [x] Approved-answer memory (`lib/ai/answerMemory.ts`): similarity retrieval,
+      company-specific scoping and adaptation-review flagging, full edit/revoke/
+      delete lifecycle.
+- [x] AI workflow orchestration (`lib/ai/orchestrator.ts`'s `runAiPipeline()` +
+      a new `ai_pipeline` BullMQ queue): reuses the existing workflow state graph
+      verbatim, only ever lands at `READY_FOR_REVIEW` or `NEEDS_INPUT`, never
+      `APPROVED`/`SUBMITTING`/`SUBMITTED`.
+- [x] AI cost and performance monitoring (`lib/ai/budget.ts`): per-call
+      provider/model/task/tokens/cost/duration/retries/cache-hit tracking,
+      USD+INR reporting, configurable daily/per-application budget caps, pricing
+      never hardcoded (`AI_PRICING_JSON`).
+- [x] AI evaluation framework (`lib/ai/eval/`): 20 synthetic job descriptions, 10
+      synthetic candidate profiles, 50 screening-question phrasings, missing-
+      information/contradictory/unsupported-claim/prompt-injection/skill-alias
+      scenarios — strictly mock-provider-only, documented as such, never
+      presented as a real-model benchmark (`docs/AI_EVALUATION.md`).
+- [x] Minimal frontend integration: `JobPanel.tsx`'s match/tailor sections
+      updated for the new engine's output, a new screening-answer editor
+      section, a new `AiStatusPanel` (provider health, model config, rolling
+      cost summary) — no full redesign (deferred to Phase 7 per plan).
+- [x] Tests: 38 new (`tests/ai-gateway.spec.ts`, `ai-matching.spec.ts`,
+      `ai-retrieval.spec.ts`, `ai-validate.spec.ts`, `ai-screening.spec.ts`,
+      `ai-orchestrator.spec.ts`, `ai-eval.spec.ts`); all 54 Phase 1–3 tests still
+      pass (92 total).
+- [x] A real paid-API-call gap (two Phase 1/2 call sites bypassing the new
+      gateway/mock-provider test default) found and closed before any test
+      exercised it — see `docs/PHASE_4_REPORT.md` §4.
+- [x] Verification: `npm run lint` / `npm run typecheck` / `npm run build`
+      (including with `.env.local` absent) / `npm test` (92/92) /
+      `npx prisma validate` / `npm audit --json` (unchanged from Phase 3, zero
+      new dependencies) / SBOM regenerated / a real Docker worker rebuild+
+      restart (confirmed the new `ai_pipeline` queue registers) — all run clean
+      on this checkout as of 2026-12-24.
+- [ ] Not done in Phase 4 (explicitly out of scope): a real-provider evaluation
+      run, the verified-receipt dispatch model (Phase 5/6), a full SaaS
+      dashboard redesign (Phase 7), `public/landing/` and demo-media updates.
 
 ## Week 5 — Greenhouse inspector + restricted browser worker — not started
 

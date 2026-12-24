@@ -3,7 +3,7 @@ import { prisma } from "../db";
 import { logger } from "../log";
 import { redisConnection } from "./connection";
 import { startOutboxRelay } from "./outbox";
-import { handleDocumentPreparation, handleJobExtraction, handleJobIngestion, handleResumeParsing } from "./handlers";
+import { handleAiPipeline, handleDocumentPreparation, handleJobExtraction, handleJobIngestion, handleResumeParsing } from "./handlers";
 import type { QueueName } from "./queues";
 import { QUEUE_NAMES } from "./queues";
 
@@ -14,6 +14,7 @@ const HANDLERS: Record<QueueName, Handler> = {
   job_extraction: handleJobExtraction,
   resume_parsing: handleResumeParsing,
   document_preparation: handleDocumentPreparation,
+  ai_pipeline: handleAiPipeline,
 };
 
 function concurrencyFor(name: QueueName) {

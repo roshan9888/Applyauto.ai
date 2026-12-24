@@ -42,11 +42,12 @@ Applying for jobs is the same loop over and over: paste a job you found, tweak y
 |---|---|
 | ➕ **Manual job import** | Paste up to 10 job links, or import a CSV with a preview you confirm first. Supports **Greenhouse, Lever and Ashby** out of the box, plus generic job pages. Duplicate links and unsupported pages are flagged, never silently guessed. |
 | 📄 **Resume understanding** | Upload a PDF or DOCX. The text and hidden hyperlinks are parsed into a structured profile. |
-| 🎯 **Match analysis** | A score with concrete evidence from your resume, the gaps, and the things worth confirming before you apply. |
-| ✍️ **Per-job tailoring** | A rewritten resume PDF and cover letter for each job. Every edit is listed with a reason. Employers, titles, dates and education are restored in code, and skills you never listed are dropped. |
+| 🎯 **Match analysis** | A deterministic, explainable score (never an LLM-assigned number) with matched/missing requirements, transferable skills, experience gaps and eligibility concerns kept separate from the score. |
+| ✍️ **Per-job tailoring** | A rewritten resume PDF and cover letter for each job, evidence-grounded. Every edit is listed with a reason. Employers, titles, dates and education are restored in code, and skills you never listed are dropped. An independent validation layer checks every generated claim before the job is marked ready for your review. |
+| 💬 **Screening answers** | Drafts answers to standard screening questions. Salary, notice period, sponsorship, work authorization and demographics always come verbatim from your saved preferences — never generated, never guessed. |
 | 🤖 **Browser agent** | Opens the real application in Chrome and fills it in: text fields, dropdowns, type-aheads, checkboxes and resume uploads. A live view and timeline show every action. |
 | 🙋 **Human in the loop** | Asks for missing facts (and remembers your answers), pauses for sign-ins and CAPTCHAs, and waits for your explicit **Approve & submit** on every single application. |
-| 🛡️ **Guardrails in code** | Submit gate checked by two independent signals (not button wording alone), approval invalidated if the form changes after review, demographic "decline" enforcement, URL allow-list, retry and token caps. |
+| 🛡️ **Guardrails in code** | Submit gate checked by two independent signals (not button wording alone), approval invalidated if the form changes after review, demographic "decline" enforcement, URL allow-list, retry and token caps, and a factual-validation layer that blocks an unsupported or contradictory claim from reaching review. |
 
 ## Screenshots
 
@@ -118,6 +119,10 @@ All settings are environment variables in `.env.local`:
 | `REDIS_URL` | — | **Required.** Redis connection string for the background queues — see `docker-compose.yml`'s defaults. |
 | `APP_OWNER_SUBJECT` | `local-candidate` | Identifies the one bootstrapped local user; schema-ready for real auth later. |
 | `LIVE_SUBMISSION_ENABLED` | `false` | Second, independent kill switch in front of the approval gate — leave this `false` until the verified-receipt dispatch model exists (Phase 5/6). |
+| `AI_PROVIDER_DEFAULT` | `openai` | Which LLM provider (`openai`/`anthropic`/`ollama`/`mock`) each AI task uses by default; override per task with `AI_PROVIDER_<TASK>`. |
+| `ANTHROPIC_API_KEY` / `OLLAMA_BASE_URL` | — / `http://127.0.0.1:11434` | Only needed if a task is configured to use that provider — see `docs/LLM_PROVIDERS.md`. |
+| `AI_PRICING_JSON` | — | Per-model USD pricing for cost estimates — unset means $0/unknown, never an invented figure. |
+| `AI_DAILY_BUDGET_USD` / `AI_MAX_COST_PER_APPLICATION_USD` | — (unlimited) | Optional spending caps; processing pauses once exceeded. |
 
 **Cost:** each agent step is about 3–6k input tokens. On live Greenhouse, Lever and Ashby forms a full application took 8–13k input tokens. Every run shows its token usage.
 
@@ -135,14 +140,16 @@ docker compose up -d postgres redis   # required for npm run dev and npm test
 npm run dev          # http://127.0.0.1:3000
 npm run check        # lint + typecheck + tests
 npm run build        # production build
-npm test             # 54 Playwright tests (no API key needed)
+npm test             # 92 Playwright tests (no API key needed — the AI engine runs on a mock provider in tests)
 ```
 
 `GET /api/health` is a plain liveness check; `GET /api/ready` reports database/Redis
-connectivity, queue depth, worker health, retry counts and recent workflow
-transitions (`503` if the database or Redis is unreachable).
+connectivity, queue depth, worker health, retry counts, recent workflow
+transitions and AI provider health (`503` if the database or Redis is unreachable).
+`GET /api/ai/health` and `GET /api/ai/cost-summary` report AI provider/model
+configuration and a rolling cost summary (never an API key).
 
-The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, the approval gate, PostgreSQL CRUD/foreign-key integrity, the workflow state machine (including crash recovery), BullMQ queue mechanics (retry, dead-letter, cancellation), Postgres/Redis outage resilience, and JSON→Postgres migration idempotency — all against an isolated test database and Redis logical DB, with no live network calls and no OpenAI key required.
+The tests run the agent's page reader and form filler against fixture forms modelled on Greenhouse, Lever and Ashby (including Lever's location type-ahead, hidden checkboxes, comboboxes, validation and the demographic guard), the manual-import pipeline against a mocked ATS response, the approval gate, PostgreSQL CRUD/foreign-key integrity, the workflow state machine (including crash recovery), BullMQ queue mechanics (retry, dead-letter, cancellation), Postgres/Redis outage resilience, JSON→Postgres migration idempotency, and the AI intelligence engine (provider gateway, job matching, evidence retrieval, factual validation, screening answers, end-to-end pipeline orchestration, and a deterministic evaluation suite) — all against an isolated test database and Redis logical DB, with no live network calls and no OpenAI key required.
 
 CI (`.github/workflows/`) runs on every push and pull request to `main`:
 
@@ -153,10 +160,13 @@ CI (`.github/workflows/`) runs on every push and pull request to `main`:
 - CodeQL
 
 ```
-app/            workspace UI and API route handlers (incl. /api/health, /api/ready)
+app/            workspace UI and API route handlers (incl. /api/health, /api/ready, /api/ai/*)
 lib/jobs        ATS adapters, manual URL/CSV ingestion, match analysis
 lib/resume      parsing, tailoring, PDF rendering
 lib/agent       browser agent: page snapshot, actions, runner
+lib/ai          AI intelligence engine: provider gateway, job analysis, matching,
+                evidence retrieval, resume/cover-letter generation, screening answers,
+                factual validation, orchestration, evaluation framework
 lib/workflow    typed, database-backed application state machine
 lib/queue       Redis/BullMQ background queues, transactional outbox, worker
 lib/repo        transactional repository layer (import acceptance, profile versioning)
@@ -164,10 +174,11 @@ prisma/         schema, migrations, seed
 scripts/        JSON→Postgres migration script
 public/landing  landing page
 tests/          form-engine, import-ledger, approval-gate, database, workflow, queue,
-                resilience and migration tests
+                resilience, migration and AI-engine tests
 video/          Remotion source of the demo video (out of scope, see CLAUDE.md)
-docs/           review packet, architecture, screenshots, media, SBOM/audit snapshots,
-                phase reports, local-development and database-migration guides
+docs/           review packet, architecture, AI architecture/providers/evaluation/prompts,
+                screenshots, media, SBOM/audit snapshots, phase reports, local-development
+                and database-migration guides
 ```
 
 ## Contributing

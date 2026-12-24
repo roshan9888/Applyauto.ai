@@ -1,11 +1,27 @@
 "use client";
-import { ArrowUpRight, Bot, Check, ChevronDown, Download, FileText, Gauge, Info, Plus, Wand2 } from "lucide-react";
+import { ArrowUpRight, Bot, Check, ChevronDown, Download, FileText, Gauge, Info, MessageCircleQuestion, Plus, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Job, Match, ResumeVersion } from "@/lib/types";
+import type { Job, ResumeVersion } from "@/lib/types";
+import type { MatchEngineResult } from "@/lib/ai/matching";
+import type { ValidationReport } from "@/lib/ai/validate";
+import type { AnswerResult } from "@/lib/ai/screening";
 import { api, errorText, timeAgo } from "./api";
-import { Button, Card, Eyebrow, Notice, SourceBadge, Spinner } from "./ui";
+import { Button, Card, Notice, SourceBadge, Spinner } from "./ui";
 
-type Tailored = { version: ResumeVersion; gaps: string[] };
+type Tailored = { version: ResumeVersion; gaps: string[]; validation: ValidationReport; draftId: string };
+
+const VALIDATION_STYLES: Record<ValidationReport["status"], string> = {
+  VERIFIED: "bg-soft text-accent-dark",
+  NEEDS_REVIEW: "bg-warn-soft text-warn",
+  UNSUPPORTED: "bg-danger-soft text-danger",
+  CONTRADICTORY: "bg-danger-soft text-danger",
+};
+const VALIDATION_LABEL: Record<ValidationReport["status"], string> = {
+  VERIFIED: "Verified against your facts",
+  NEEDS_REVIEW: "Needs your review",
+  UNSUPPORTED: "Unsupported claim found",
+  CONTRADICTORY: "Contradicts your resume",
+};
 
 export function JobPanel({
   job,
@@ -27,7 +43,7 @@ export function JobPanel({
   // Keyed by job id in the parent, so state resets per job.
   const [detail, setDetail] = useState<Job>(job);
   const [loading, setLoading] = useState(true);
-  const [match, setMatch] = useState<Match | null>(null);
+  const [match, setMatch] = useState<MatchEngineResult | null>(null);
   const [matching, setMatching] = useState(false);
   const [tailored, setTailored] = useState<Tailored | null>(null);
   const [tailoring, setTailoring] = useState(false);
@@ -35,6 +51,9 @@ export function JobPanel({
   const [showLetter, setShowLetter] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
+  const [answers, setAnswers] = useState<AnswerResult[] | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const [editedAnswers, setEditedAnswers] = useState<Record<string, string>>({});
 
   const existing = versions.find((v) => v.jobId === job.id);
   const tailoredVersion = tailored?.version ?? existing;
@@ -57,11 +76,25 @@ export function JobPanel({
     setMatching(true);
     setError("");
     try {
-      setMatch((await api<{ match: Match }>(`/api/jobs/${encodeURIComponent(job.id)}/match`, { method: "POST" })).match);
+      setMatch((await api<{ match: MatchEngineResult }>(`/api/jobs/${encodeURIComponent(job.id)}/match`, { method: "POST" })).match);
     } catch (err) {
       setError(errorText(err));
     } finally {
       setMatching(false);
+    }
+  };
+
+  const runScreening = async () => {
+    setAnswering(true);
+    setError("");
+    try {
+      const { answers: out } = await api<{ answers: AnswerResult[] }>(`/api/jobs/${encodeURIComponent(job.id)}/screening`, { method: "POST" });
+      setAnswers(out);
+      setEditedAnswers(Object.fromEntries(out.map((a) => [a.question, a.answer])));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setAnswering(false);
     }
   };
 
@@ -152,27 +185,53 @@ export function JobPanel({
         {match && (
           <div className="enter mt-3">
             <div className="flex items-end gap-3">
-              <span className="text-4xl font-semibold tracking-tight text-accent">{match.match_score}</span>
-              <span className="mb-1 text-xs text-muted">/ 100 · an estimate, not a verdict</span>
+              <span className="text-4xl font-semibold tracking-tight text-accent">{match.score}</span>
+              <span className="mb-1 text-xs text-muted">/ 100 · {match.confidence} confidence, an estimate not a verdict</span>
             </div>
-            <p className="mt-2 text-sm text-[#45443f]">{match.summary}</p>
+            <p className="mt-2 text-sm text-[#45443f]">{match.explanation}</p>
+            <div className="mt-3 grid gap-2">
+              {match.components.map((c) => (
+                <div key={c.key} className="flex items-center gap-2 text-xs">
+                  <span className="w-36 shrink-0 text-muted">{c.label}</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-paper">
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${Math.round(c.score * 100)}%` }} />
+                  </div>
+                  <span className="w-9 shrink-0 text-right font-semibold text-ink">{Math.round(c.score * 100)}%</span>
+                </div>
+              ))}
+            </div>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Evidence</p>
-                {match.matching_evidence.map((x) => (
-                  <p key={x} className="mt-1.5 flex gap-1.5 text-sm text-accent-dark"><Check size={15} className="mt-0.5 shrink-0" />{x}</p>
-                ))}
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">Matched</p>
+                {match.matchedRequirements.length ? (
+                  match.matchedRequirements.map((x) => (
+                    <p key={x} className="mt-1.5 flex gap-1.5 text-sm text-accent-dark"><Check size={15} className="mt-0.5 shrink-0" />{x}</p>
+                  ))
+                ) : (
+                  <p className="mt-1.5 text-sm text-muted">None stated in the posting.</p>
+                )}
+                {match.transferableSkills.length > 0 && (
+                  <p className="mt-2 text-xs text-muted"><strong className="text-ink">Transferable skills:</strong> {match.transferableSkills.join(", ")}</p>
+                )}
               </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted">Gaps</p>
-                {match.missing_requirements.map((x) => (
-                  <p key={x} className="mt-1.5 flex gap-1.5 text-sm text-muted"><Plus size={15} className="mt-0.5 shrink-0" />{x}</p>
+                {match.missingRequirements.length ? (
+                  match.missingRequirements.map((x) => (
+                    <p key={x} className="mt-1.5 flex gap-1.5 text-sm text-muted"><Plus size={15} className="mt-0.5 shrink-0" />{x}</p>
+                  ))
+                ) : (
+                  <p className="mt-1.5 text-sm text-muted">No gaps detected.</p>
+                )}
+                {match.experienceGaps.map((x) => (
+                  <p key={x} className="mt-1.5 text-xs text-muted">{x}</p>
                 ))}
               </div>
             </div>
-            {match.questions_for_user.length > 0 && (
+            {match.eligibilityConcerns.length > 0 && (
               <div className="mt-3 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
-                <strong>Worth confirming:</strong> {match.questions_for_user.join(" ")}
+                <strong>Worth confirming ({match.eligibilityStatus === "blocked" ? "blocked" : "needs confirmation"}):</strong>{" "}
+                {match.eligibilityConcerns.join(" ")}
               </div>
             )}
           </div>
@@ -208,6 +267,22 @@ export function JobPanel({
             {tailored?.gaps && tailored.gaps.length > 0 && (
               <p className="text-xs text-muted"><strong className="text-ink">Not claimed (not in your resume):</strong> {tailored.gaps.join("; ")}</p>
             )}
+            {tailored?.validation && (
+              <div>
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${VALIDATION_STYLES[tailored.validation.status]}`}>
+                  {VALIDATION_LABEL[tailored.validation.status]}
+                </span>
+                {tailored.validation.checks.length > 0 && (
+                  <ul className="mt-2 grid gap-1 text-xs text-muted">
+                    {tailored.validation.checks.map((c, i) => (
+                      <li key={i}>
+                        <strong className="text-ink">{c.status}:</strong> {c.claim} — {c.reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <iframe title="Tailored resume preview" src={`/api/resume/${tailoredVersion.id}#view=FitH`} className="h-[520px] w-full rounded-xl border border-line bg-white" />
             <div className="flex flex-wrap gap-2">
               <a href={`/api/resume/${tailoredVersion.id}?download`} className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong px-3 py-2 text-sm font-semibold hover:border-accent hover:text-accent">
@@ -225,6 +300,46 @@ export function JobPanel({
               )}
             </div>
             {showLetter && <p className="whitespace-pre-line rounded-xl bg-paper p-3 text-sm leading-relaxed">{tailoredVersion.coverLetter}</p>}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 border-t border-line pt-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <MessageCircleQuestion size={17} className="text-accent" />
+            <h3 className="font-semibold">Screening answers</h3>
+          </div>
+          <Button variant="secondary" onClick={runScreening} busy={answering} disabled={!hasResume || loading}>
+            {answers ? "Regenerate" : "Generate answers"}
+          </Button>
+        </div>
+        {!answers && !answering && (
+          <p className="mt-2 text-sm text-muted">Drafts answers to the standard screening questions from your approved facts — salary, notice period, sponsorship and similar fields always come verbatim from your saved preferences, never a guess.</p>
+        )}
+        {answers && (
+          <div className="enter mt-3 grid gap-3">
+            {answers.map((a) => (
+              <div key={a.question} className="rounded-xl border border-line px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">{a.question}</p>
+                  <span className="shrink-0 text-xs text-muted">
+                    {a.source === "missing_information" ? "needs your input" : a.source === "profile_field" ? "from your saved preferences" : a.source === "approved_memory" ? "reused approved answer" : `generated · ${Math.round(a.confidence * 100)}% confidence`}
+                  </span>
+                </div>
+                {a.source === "missing_information" ? (
+                  <p className="mt-1.5 text-sm text-warn">Add your {a.missingField} above to answer this question.</p>
+                ) : (
+                  <textarea
+                    className="mt-1.5 w-full rounded-lg border border-line-strong bg-white px-2.5 py-2 text-sm outline-none focus:border-accent"
+                    rows={2}
+                    value={editedAnswers[a.question] ?? a.answer}
+                    onChange={(e) => setEditedAnswers((all) => ({ ...all, [a.question]: e.target.value }))}
+                  />
+                )}
+                {a.citedFactIds.length > 0 && <p className="mt-1 text-xs text-muted">Evidence: {a.citedFactIds.length} cited fact{a.citedFactIds.length === 1 ? "" : "s"}</p>}
+              </div>
+            ))}
           </div>
         )}
       </div>

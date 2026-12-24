@@ -7,6 +7,7 @@ import { extractResumeText, structureResume } from "../resume/parse";
 import { getJob, getProfile, resumeFilePath, saveJobs, saveProfile } from "../store";
 import type { Job as PostingJob } from "../types";
 import { promises as fs } from "fs";
+import { runAiPipeline } from "../ai/orchestrator";
 
 // Each handler is real, working code that calls the same library functions
 // the synchronous UI paths use — not a stub. See docs/PHASE_3_REPORT.md for
@@ -76,4 +77,12 @@ export async function handleDocumentPreparation(data: DocumentPreparationPayload
   const result = await tailorForJob(posting);
   await job.updateProgress(100);
   return { resumeVersionId: result.version.id };
+}
+
+export type AiPipelinePayload = { applicationId: string; ownerId: string };
+export async function handleAiPipeline(data: AiPipelinePayload, job: BullJob) {
+  await job.updateProgress(10);
+  const result = await runAiPipeline({ applicationId: data.applicationId, ownerId: data.ownerId });
+  await job.updateProgress(100);
+  return result;
 }

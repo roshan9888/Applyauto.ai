@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { GROUNDING_RULES, structured } from "../ai";
+import { GROUNDING_RULES } from "../ai";
+import { generateStructured } from "../ai/gateway";
+import { PROMPT_VERSIONS } from "../ai/prompts";
 import type { Job, Match, Profile, ResumeData } from "../types";
 
 const matchSchema = z.object({
@@ -23,10 +25,14 @@ export function resumeDigest(r: ResumeData) {
     .join("\n");
 }
 
-export async function analyzeMatch(job: Job, profile: Profile): Promise<Match> {
-  return structured({
+export async function analyzeMatch(job: Job, profile: Profile, params: { ownerId: string; applicationId?: string }): Promise<Match> {
+  const result = await generateStructured({
+    task: "matching",
     schema: matchSchema,
-    name: "match",
+    schemaName: "match",
+    promptVersion: PROMPT_VERSIONS.matching,
+    ownerId: params.ownerId,
+    applicationId: params.applicationId,
     instructions: `You assess how well a candidate fits a job. Be candid and specific; do not inflate the score.
 Score guide: 85+ meets nearly all must-haves; 70-84 meets most; 50-69 partial; below 50 weak.
 ${GROUNDING_RULES}`,
@@ -37,6 +43,7 @@ CANDIDATE
 ${resumeDigest(profile.resume!)}
 Years of experience (self-reported): ${profile.preferences.yearsOfExperience || "not stated"}`,
   });
+  return result.data;
 }
 
 const quickSchema = z.object({
@@ -44,17 +51,21 @@ const quickSchema = z.object({
 });
 
 // One call ranks the whole result list.
-export async function quickFit(jobs: Job[], profile: Profile) {
+export async function quickFit(jobs: Job[], profile: Profile, params: { ownerId: string }) {
   if (!profile.resume || !jobs.length) return jobs;
-  const out = await structured({
+  const out = await generateStructured({
+    task: "matching",
     schema: quickSchema,
-    name: "quick_fit",
-    effort: "none",
+    schemaName: "quick_fit",
+    promptVersion: PROMPT_VERSIONS.matching,
+    ownerId: params.ownerId,
     instructions: `Estimate fit (0-100) of each job for the candidate from title, company, location and any description snippet. Reason: max 14 words. ${GROUNDING_RULES}`,
     input: `CANDIDATE\n${resumeDigest(profile.resume).slice(0, 4000)}\n\nJOBS\n${jobs
       .map((j) => `${j.id} | ${j.title} | ${j.company} | ${j.location} | ${(j.description || "").slice(0, 300).replace(/\s+/g, " ")}`)
       .join("\n")}`,
-  }).catch(() => ({ results: [] }));
+  })
+    .then((r) => r.data)
+    .catch(() => ({ results: [] }));
   return jobs
     .map((j) => {
       const r = out.results.find((x) => x.id === j.id);

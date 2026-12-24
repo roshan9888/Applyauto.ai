@@ -1,6 +1,8 @@
 import { badRequest, route } from "@/lib/api";
 import { jobWithDetails } from "@/lib/jobs/details";
-import { analyzeMatch } from "@/lib/jobs/match";
+import { analyzeJobMatch } from "@/lib/ai/matching";
+import { getApplicationForJob } from "@/lib/repo/applications";
+import { getCurrentOwnerId } from "@/lib/owner";
 import { getProfile } from "@/lib/store";
 
 export const POST = route(async (_req: Request, ctx: RouteContext<"/api/jobs/[id]/match">) => {
@@ -8,5 +10,8 @@ export const POST = route(async (_req: Request, ctx: RouteContext<"/api/jobs/[id
   if (!job) return badRequest("Job not found.", 404);
   const profile = await getProfile();
   if (!profile.resume) return badRequest("Upload your resume first.");
-  return Response.json({ match: await analyzeMatch(job, profile) });
+  const ownerId = await getCurrentOwnerId();
+  const { applicationId } = await getApplicationForJob(ownerId, job.id);
+  const match = await analyzeJobMatch(job, profile, { ownerId, applicationId });
+  return Response.json({ match });
 }, "Match analysis failed. Please retry.");
