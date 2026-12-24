@@ -278,7 +278,104 @@ Date: 2026-12-24.
       run, the verified-receipt dispatch model (Phase 5/6), a full SaaS
       dashboard redesign (Phase 7), `public/landing/` and demo-media updates.
 
-## Week 5 — Greenhouse inspector + restricted browser worker — not started
+## Week 5 — Greenhouse inspector + restricted browser worker — **complete (Phase 5)**
+
+Plan text: *"Greenhouse inspector + restricted browser worker."*
+See `docs/PHASE_5_REPORT.md` for the full writeup; `docs/BROWSER_AUTOMATION_AUDIT.md`,
+`docs/BROWSER_ARCHITECTURE.md`, `docs/ATS_ADAPTERS.md`, `docs/FORM_MAPPING.md`,
+`docs/BROWSER_SAFETY.md` and `docs/BROWSER_EVALUATION.md` for design detail.
+
+Date: 2026-12-24.
+
+- [x] Audit of the existing `lib/agent/` browser engine (`docs/BROWSER_AUTOMATION_AUDIT.md`):
+      snapshot engine, form-filling engine, demographic guard, two-signal click
+      classification, URL safety and ATS detection all confirmed reusable as-is;
+      6 architectural gaps identified (no session isolation, no lifecycle
+      management, no action-safety module, no typed form representation, no
+      telemetry, no fixture environment) — all closed this phase.
+      `lib/agent/{browser,snapshot,actions,runner,prompts}.ts` left completely
+      unchanged; `lib/browser/` added alongside as new, additive code.
+- [x] Isolated per-application browser sessions (`lib/browser/sessions/manager.ts`):
+      one shared headless `Browser` process, a fresh `BrowserContext` per
+      application (no shared cookies), concurrency cap
+      (`BROWSER_MAX_CONCURRENT_SESSIONS`, default 3), idle timeout
+      (`BROWSER_SESSION_TIMEOUT_MS`, default 120s), cooperative cancellation,
+      crash-safe idempotent close. No CAPTCHA bypass, stealth automation,
+      fingerprint manipulation or anti-bot evasion anywhere (grep-verified).
+- [x] ATS adapter architecture (`lib/browser/adapters/`, `docs/ATS_ADAPTERS.md`):
+      Greenhouse/Lever/Ashby fixture-fill + live-inspection capable; Workday/
+      SmartRecruiters/generic inspection-only, explicitly reported as such —
+      never claimed as live-platform compatibility from fixture results alone.
+- [x] Deterministic DOM inspection + typed `FormSnapshot`
+      (`lib/browser/inspection/formSnapshot.ts`), ~30-category field
+      classification (`lib/browser/mapping/classify.ts`,
+      `docs/FORM_MAPPING.md`) — keyword/regex only, no model call; order-
+      independent digest for change detection and plan invalidation.
+- [x] Answer mapping (`lib/browser/mapping/answers.ts`): priority cascade —
+      verified preferences → profile facts → `lib/ai/screening.ts`'s
+      approved-answer-memory-aware cascade for free text → `missing_information`.
+      Consent is never auto-selected (always `missing`); demographic answers
+      always carry `reviewRequired: true`.
+- [x] Immutable, versioned `ApplicationPlan` (`lib/browser/plan.ts`, new Prisma
+      model — `Review`/`Approval`/`Attempt` deliberately left untouched,
+      reserved for Phase 6): any form-snapshot digest change supersedes the
+      previous plan version.
+- [x] Fixture-mode form filling (`lib/browser/eval/fixtureFill.ts`) — reachable
+      only from `lib/browser/eval/` and tests, never from the live pipeline;
+      skips consent/resume-upload/cover-letter and anything the existing
+      `demographicBlock` flags.
+- [x] Centralized 8-category browser action policy
+      (`lib/browser/policies/actionPolicy.ts`): reuses `isSubmitLike`/
+      `isFormSubmitControl`, never classifies by button label alone.
+      `LIVE_SUBMISSION_ENABLED` unchanged, still `false` by default.
+- [x] Missing-information grouping wired to the existing `NEEDS_INPUT` workflow
+      state (`lib/browser/validation/requiredFields.ts`) — no pipeline restart.
+- [x] Worker integration: new `browser_automation` BullMQ queue, separate from
+      `ai_pipeline` (`lib/queue/{queues,handlers,worker}.ts`); the live
+      "Inspect application" route calls the pipeline synchronously today,
+      mirroring `ai_pipeline`'s own current (also route-synchronous) status —
+      the queue/handler exist as tested, standalone infrastructure.
+- [x] Sanitized telemetry (`lib/browser/telemetry.ts`, new
+      `BrowserTelemetryEvent` model) — never logs credentials, tokens, cookies
+      or raw sensitive form values.
+- [x] Minimal frontend integration: `BrowserInspectionPanel.tsx` (inspect/
+      reinspect button, platform badge, proposed-answer list with confidence/
+      source/review badges, missing-information and validation notices) wired
+      into `JobPanel.tsx`. No live-submit control anywhere in it.
+- [x] Synthetic ATS fixture environment (`lib/browser/eval/fixtures.ts`): 42
+      fixtures (12 each for Greenhouse/Lever/Ashby — 8 combinatoric scenarios +
+      4 special-case, including a safely-neutralized CAPTCHA fixture — plus 3
+      each for Workday/generic inspection-only), below the suggested 70;
+      documented as a deliberate, honest scope reduction rather than padded
+      with shallow filler.
+- [x] Evaluation framework (`lib/browser/eval/{metrics,run}.ts`,
+      `docs/BROWSER_EVALUATION.md`): real measured results, not adjusted to
+      hit targets — detection 100% (42/42), discovery recall 97.2% (209/215),
+      **classification accuracy 93.0% (200/215), 2 points short of the
+      suggested 95% target, reported honestly**; 0 unapproved submissions and
+      0 unexpected outbound requests (both structurally guaranteed by the
+      pipeline never calling `fillField`/`clickElement`/`uploadFile`).
+- [x] Tests: 25 new (`tests/browser-detection.spec.ts`,
+      `browser-inspection.spec.ts`, `browser-sessions.spec.ts`,
+      `browser-mapping.spec.ts`, `browser-plan.spec.ts`, `browser-eval.spec.ts`,
+      `browser-fixture-fill.spec.ts`); all 92 Phase 1–4 tests still pass
+      unmodified (117 total).
+- [x] Verification: `npm run lint` / `npm run typecheck` / `npm run build`
+      (including with `.env.local` absent) / `npm test` (117/117) /
+      `npm audit --json` (unchanged from Phase 3/4, zero new dependencies) /
+      `npx prisma validate` / `docker compose config` / a real Docker worker
+      rebuild + restart (confirmed the new `browser_automation` queue
+      registers) / a standalone evaluation-suite run — all run clean on this
+      checkout as of 2026-12-24.
+- [ ] Not done in Phase 5 (explicitly out of scope, documented in
+      `docs/PHASE_5_REPORT.md`): fixture count 42/70, classification accuracy
+      93%/95%, no AI-classification fallback for unresolved fields, the
+      default `verifyPostingIdentity` check is weak (body-text containment
+      only), no live manual UI click-through against a real posting, the
+      inspect route is synchronous rather than queue-dispatched, the Phase 6
+      verified-receipt dispatch model not started.
+
+## Week 6 — Owner review UI, single-use grants, dispatch ledger, reconciliation — not started
 
 ## Week 6 — Owner review UI, single-use grants, dispatch ledger, reconciliation — not started
 

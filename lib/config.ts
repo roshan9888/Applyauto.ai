@@ -17,6 +17,12 @@ export const config = {
   liveSubmissionEnabled: () => process.env.LIVE_SUBMISSION_ENABLED === "true",
   // turbopackIgnore keeps private data out of build file tracing.
   dataDir: () => process.env.ROLEFLOW_DATA_DIR?.trim() || path.join(/* turbopackIgnore: true */ process.cwd(), "data"),
+  // Phase 5 — isolated browser-automation sessions (lib/browser/sessions).
+  // Distinct from AGENT_MAX_STEPS/the live runner: these bound the new,
+  // separate inspection/fixture-filling sessions, never the live approval-
+  // gated runner in lib/agent/runner.ts.
+  browserSessionTimeoutMs: () => Number(process.env.BROWSER_SESSION_TIMEOUT_MS || 120_000),
+  browserMaxConcurrentSessions: () => Number(process.env.BROWSER_MAX_CONCURRENT_SESSIONS || 3),
 };
 
 export const dataPath = (...parts: string[]) => path.join(config.dataDir(), ...parts);

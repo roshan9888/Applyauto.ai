@@ -37,6 +37,7 @@ model User {
   auditEvents      AuditEvent[]
   aiUsageEvents    AiUsageEvent[]
   approvedAnswers  ApprovedAnswer[]
+  browserTelemetryEvents BrowserTelemetryEvent[]
 
   @@map("users")
 }
@@ -327,6 +328,7 @@ model Application {
   auditEvents AuditEvent[]
   checkpoint  WorkflowCheckpoint?
   matchResult MatchResult?
+  applicationPlans ApplicationPlan[]
 
   @@unique([ownerId, jobId])
   @@map("applications")
@@ -375,6 +377,7 @@ model Draft {
   facts     DraftFact[]
   documents Document[]
   reviews   Review[]
+  applicationPlans ApplicationPlan[]
 
   @@unique([applicationId, revision])
   @@map("drafts")
@@ -624,6 +627,14 @@ enum QueueName {
   // (lib/ai/orchestrator.ts), one queue since its steps run as one ordered,
   // partly-concurrent job rather than independent retryable units.
   ai_pipeline
+  // Phase 5: browser-driven ATS detection, form inspection, field
+  // classification, answer mapping and application-plan preparation
+  // (lib/browser/orchestrator.ts). Separate from ai_pipeline so a stuck or
+  // slow browser session never blocks the text-only AI pipeline, and vice
+  // versa. Never used for the actual submission step — that remains a
+  // foreground, approval-gated run in lib/agent/runner.ts with no queue or
+  // automatic retry, unchanged by Phase 5.
+  browser_automation
 }
 
 enum TaskStatus {
@@ -756,4 +767,97 @@ model OutboxEntry {
 
   @@index([publishedAt])
   @@map("outbox")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5 — intelligent browser automation engine (lib/browser/). See
+// docs/BROWSER_ARCHITECTURE.md and docs/ATS_ADAPTERS.md.
+//
+// Deliberately additive: ApplicationPlan is a new model, not a repurposing of
+// Review/Approval/Attempt above. Those three remain reserved for the actual
+// pre-submit grant that a future phase wires into lib/agent/runner.ts (the
+// still-open "verified receipt" work) — conflating them with Phase 5's
+// exploratory inspection/preview concept would make that future migration
+// harder. See docs/BROWSER_AUTOMATION_AUDIT.md §3.
+// ---------------------------------------------------------------------------
+
+enum AtsPlatform {
+  greenhouse
+  lever
+  ashby
+  workday
+  smartrecruiters
+  generic
+  unsupported
+}
+
+/// An immutable, versioned snapshot of what the browser automation engine
+/// discovered and proposed for one application: detected platform, the
+/// inspected form's digest, every proposed answer with its source/evidence/
+/// confidence, and anything still missing or requiring a human decision.
+/// Never auto-advances the workflow past READY_FOR_REVIEW/NEEDS_INPUT and
+/// never itself grants submission authority — see lib/browser/plan.ts.
+model ApplicationPlan {
+  id                   String      @id @default(uuid())
+  applicationId        String
+  application          Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  version              Int
+  profileVersionId     String
+  draftId              String?
+  draft                Draft?      @relation(fields: [draftId], references: [id], onDelete: SetNull)
+  platform             AtsPlatform
+  originalUrl          String
+  verifiedDestination  String
+  formSnapshotDigest   String
+  fieldCount           Int
+  classifiedCount      Int
+  proposedAnswers      Json
+  missingInformation   Json
+  validationErrors     Json
+  requiredHumanDecisions Json
+  // Stamped on the previous row for this applicationId the moment a new
+  // version is created — "any material change must generate a new plan
+  // version and invalidate previous approval" (Phase 5 item 7).
+  supersededAt         DateTime?
+  createdAt            DateTime    @default(now())
+
+  @@unique([applicationId, version])
+  @@index([applicationId, supersededAt])
+  @@map("application_plans")
+}
+
+enum BrowserEventKind {
+  session_opened
+  session_closed
+  session_crashed
+  session_recovered
+  ats_detected
+  form_snapshot
+  field_classification
+  answer_mapping
+  plan_created
+  plan_invalidated
+  validation_failed
+  fixture_check
+}
+
+/// Sanitized browser-automation telemetry (Phase 5 item 12), mirroring
+/// AiUsageEvent's accounting-only pattern: never stores credentials, cookies,
+/// session tokens, personal documents or raw sensitive field values — only
+/// counts, durations and confidence scores.
+model BrowserTelemetryEvent {
+  id            String           @id @default(uuid())
+  ownerId       String
+  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  applicationId String?
+  kind          BrowserEventKind
+  platform      AtsPlatform?
+  durationMs    Int?
+  metrics       Json?
+  errorMessage  String?
+  createdAt     DateTime         @default(now())
+
+  @@index([ownerId, createdAt])
+  @@index([applicationId])
+  @@map("browser_telemetry_events")
 }

@@ -8,6 +8,7 @@ import { getJob, getProfile, resumeFilePath, saveJobs, saveProfile } from "../st
 import type { Job as PostingJob } from "../types";
 import { promises as fs } from "fs";
 import { runAiPipeline } from "../ai/orchestrator";
+import { runBrowserInspectionPipeline } from "../browser/orchestrator";
 
 // Each handler is real, working code that calls the same library functions
 // the synchronous UI paths use — not a stub. See docs/PHASE_3_REPORT.md for
@@ -83,6 +84,14 @@ export type AiPipelinePayload = { applicationId: string; ownerId: string };
 export async function handleAiPipeline(data: AiPipelinePayload, job: BullJob) {
   await job.updateProgress(10);
   const result = await runAiPipeline({ applicationId: data.applicationId, ownerId: data.ownerId });
+  await job.updateProgress(100);
+  return result;
+}
+
+export type BrowserAutomationPayload = { applicationId: string; ownerId: string };
+export async function handleBrowserAutomation(data: BrowserAutomationPayload, job: BullJob) {
+  await job.updateProgress(10);
+  const result = await runBrowserInspectionPipeline({ applicationId: data.applicationId, ownerId: data.ownerId });
   await job.updateProgress(100);
   return result;
 }

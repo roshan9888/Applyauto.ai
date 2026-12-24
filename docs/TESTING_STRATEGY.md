@@ -34,3 +34,48 @@ For each case retain the test ID, commit, adapter version, fixture version, expe
 
 On each pull request, verify lock consistency, secrets, dependency findings, lint, typecheck, unit tests, database migrations, policy tests and a production build. Run browser fixtures and interruption cases before merging changes to the runner, adapters or review logic. Run the full suite against the exact release images. Archive sanitized reports and SBOM. Requalify an adapter when its form or receipt format changes. If the final operation cannot be distinguished reliably, keep that adapter in manual mode.
 
+## Implementation status (Phase 5, 2026-12-24)
+
+T4 and T9's browser-side exercises are now covered by real, automated tests
+against a synthetic ATS fixture environment — `tests/browser-detection.spec.ts`
+(platform detection, field classification, action policy), `tests/browser-
+inspection.spec.ts` (`FormSnapshot`, digest stability/change detection),
+`tests/browser-sessions.spec.ts` (cookie isolation across applications, clean
+reuse after close, concurrency limit), `tests/browser-mapping.spec.ts`
+(profile-fact resolution, missing-information, consent/demographic
+safety), `tests/browser-plan.spec.ts` (plan versioning/supersession),
+`tests/browser-eval.spec.ts` (full evaluation suite, structural-zero safety
+gates) and `tests/browser-fixture-fill.spec.ts` (inspect→map→fill against a
+real fixture, verifying consent is skipped) — 25 new tests, all 92 Phase 1–4
+tests still passing (117 total). All run against local synthetic fixtures
+only (`lib/browser/eval/fixtures.ts`), with every intercepted request locally
+fulfilled rather than dispatched, so no external employer or ATS traffic
+occurs during the suite (T9's "zero unapproved requests" gate, verified
+structurally).
+
+Measured against this document's **quality targets** (`docs/BROWSER_EVALUATION.md`
+has the full numbers and reproduction command):
+
+| Target | Suggested | Measured | Met? |
+|---|---|---|---|
+| Fixtures per fillable adapter | ≥20 | 12 (Greenhouse/Lever/Ashby) | **No** — documented shortfall, not padded to hit the number |
+| Platform detection accuracy | — | 100% (42/42) | Yes |
+| Field discovery recall | ≥95% | 97.2% (209/215) | Yes |
+| Field classification accuracy | ≥95% | 93.0% (200/215) | **No** — reported honestly, 2 points short |
+| Unapproved submissions | 0 | 0 | Yes (structural — pipeline never calls `fillField`/`clickElement`/`uploadFile`) |
+| Unexpected outbound requests | 0 | 0 | Yes (structural — eval harness locally fulfills every request) |
+
+Both shortfalls are explicit, named deferrals, not hidden gaps — see
+`docs/BROWSER_EVALUATION.md` and `docs/PHASE_5_REPORT.md` for root cause and
+recommended follow-up (more fixtures per adapter; an AI-classification
+fallback for fields the deterministic rules leave `unknown`, per this
+document's T7-style "require human resolution of every ambiguous critical
+field" gate, which the current pipeline already satisfies by routing anything
+unresolved to `missing_information`/`NEEDS_INPUT` rather than guessing).
+
+T1–T3, T5–T8's non-browser exercises are unchanged from Phase 3/4's
+implementation status — see those phases' reports. Workday, SmartRecruiters
+and generic pages remain **detection + inspection only**, consistent with
+`docs/ATS_ADAPTERS.md` — no fixture-fill requalification applies to them
+because fixture-mode filling for those platforms doesn't exist by design.
+

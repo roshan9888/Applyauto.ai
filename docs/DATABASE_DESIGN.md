@@ -38,6 +38,36 @@ provider/model/task/tokens/cost/duration/retry/cache-hit accounting), and
 company-scoped). None of these replace or alter a proposed table — see
 `docs/AI_ARCHITECTURE.md` for their role.
 
+## Implementation status (Phase 5, 2026-12-24)
+
+Phase 5 added two tables, both additive, neither replacing nor repurposing any
+proposed table — see `docs/BROWSER_ARCHITECTURE.md` for their role:
+
+- **`application_plans`** — an immutable, versioned snapshot of what the
+  browser-inspection engine discovered and proposed for a real posting
+  (platform, verified destination, form-snapshot digest, field/classification
+  counts, proposed answers, missing information, validation errors, required
+  human decisions). A new version supersedes (`supersededAt`) the previous one
+  whenever the form-snapshot digest changes, invalidating any prior review of
+  it. **This is deliberately not the proposal's `reviews` table** — `reviews`,
+  `approvals` and `attempts` remain exactly as Phase 3 left them (modeled,
+  migrated, unused by the live runner), still reserved for the Phase 6
+  verified-receipt dispatch model this document's "Transition rules" section
+  describes. `ApplicationPlan` only ever feeds the human-facing preview UI;
+  nothing in `lib/browser/*` creates a `Review`, `Approval` or `Attempt` row.
+- **`browser_telemetry_events`** — sanitized, owner-scoped observability events
+  for the inspection pipeline (session opened/closed/crashed/recovered, ATS
+  detected, form snapshot taken, field classification, answer mapping, plan
+  created/invalidated, validation failed, fixture check), analogous in spirit
+  to `audit_events` but scoped to browser-automation telemetry rather than the
+  application state machine's audit trail.
+
+The `QueueName` enum also gained `browser_automation`, alongside `ai_pipeline`
+and the four Phase 3 queues — a separate queue so a slow or stuck browser
+session never blocks AI-pipeline or ingestion work, exactly as Phase 3/4 kept
+each concern on its own queue. No change to the `work_items`/`outbox`/
+`BackgroundTask` design above.
+
 The [upstream store](https://github.com/Deveshu04/roleflow/blob/efa575778fa64014fa3922bcf7430fe6229b407f/lib/store.ts) uses files and process-local write coordination. Use PostgreSQL for authorization and work history, private encrypted storage for documents, and Redis only for replaceable work references.
 
 ## Logical schema

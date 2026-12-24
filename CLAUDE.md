@@ -19,11 +19,24 @@ or auto-submit bot.** See `docs/` for the full review packet:
 - `docs/SECURITY.md` — findings S1–S5 + dependency audit
 - `docs/TESTING_STRATEGY.md` — required test gates T1–T9
 - `docs/IMPLEMENTATION_PLAN.md` — proposed 8-week sequence (Weeks 1–4 complete; see
-  `docs/PHASE_2_REPORT.md`, `docs/PHASE_3_REPORT.md` and `docs/PHASE_4_REPORT.md`)
+  `docs/PHASE_2_REPORT.md`, `docs/PHASE_3_REPORT.md`, `docs/PHASE_4_REPORT.md` and
+  `docs/PHASE_5_REPORT.md`)
 - `docs/AI_ARCHITECTURE.md` — the Phase 4 AI intelligence engine's module map and design
 - `docs/LLM_PROVIDERS.md` — the four LLM providers (openai/anthropic/ollama/mock), config, health
 - `docs/AI_EVALUATION.md` — the AI evaluation framework; read before citing any of its numbers
 - `docs/PROMPT_MANAGEMENT.md` — prompt versioning and where each agent's instructions live
+- `docs/BROWSER_AUTOMATION_AUDIT.md` — the Phase 5 audit of the existing `lib/agent/`
+  browser engine: what was reused vs. built new, and why
+- `docs/BROWSER_ARCHITECTURE.md` — the Phase 5 browser automation engine's module map
+- `docs/ATS_ADAPTERS.md` — the six ATS adapters' capability matrix (fixture-fill vs.
+  detection-only) — never cite fixture results as live-platform compatibility
+- `docs/FORM_MAPPING.md` — the ~30-category field classifier and the intelligent
+  answer-mapping priority cascade
+- `docs/BROWSER_SAFETY.md` — the Phase 5 safety reference: inspection-only guarantee,
+  the centralized action policy, session isolation, independently-verifiable grep checks
+- `docs/BROWSER_EVALUATION.md` — the browser evaluation framework; read before citing
+  any of its numbers, and note the documented fixture-count and classification-accuracy
+  shortfalls before treating it as "done"
 
 ## Mandatory rules (non-negotiable, not configurable)
 
@@ -99,18 +112,32 @@ lib/
                    embeddings.ts, jobAnalysis.ts, retrieval.ts, matching.ts, resumeTailoring.ts,
                    coverLetter.ts, screening.ts, answerMemory.ts, validate.ts, orchestrator.ts,
                    eval/ (fixtures.ts, metrics.ts, run.ts) — see docs/AI_ARCHITECTURE.md
+  browser/         Phase 5 browser automation engine — types.ts, detection/, inspection/
+                   (typed FormSnapshot wrapping lib/agent/snapshot.ts), mapping/ (field
+                   classification + answer mapping), policies/ (8-way action policy),
+                   validation/ (missing-information grouping), adapters/ (greenhouse, lever,
+                   ashby, workday, smartrecruiters, generic), sessions/ (isolated per-
+                   application Playwright contexts), plan.ts (ApplicationPlan), telemetry.ts,
+                   orchestrator.ts (inspection-only pipeline), eval/ (synthetic ATS fixtures,
+                   fixture-mode filling, evaluation suite) — see docs/BROWSER_ARCHITECTURE.md.
+                   lib/agent/ is unchanged by Phase 5 — see docs/BROWSER_AUTOMATION_AUDIT.md
 prisma/            schema.prisma, migrations/, prisma.config.ts, seed.ts
 scripts/           migrate-json-to-postgres.ts — one-time JSON→Postgres migration
 public/landing/    static marketing page (not yet updated for Phase 2/3 — see
                    docs/PHASE_2_REPORT.md's follow-ups)
 tests/             Playwright tests: form-filling engine, url-safety, manual import, approval gate,
                    database, workflow, queue, resilience, migration, ai-gateway, ai-matching,
-                   ai-retrieval, ai-validate, ai-screening, ai-orchestrator, ai-eval
+                   ai-retrieval, ai-validate, ai-screening, ai-orchestrator, ai-eval,
+                   browser-detection, browser-inspection, browser-sessions, browser-mapping,
+                   browser-plan, browser-eval, browser-fixture-fill
 video/             separate Remotion project (demo video), own package.json/lockfile — not
                    part of the main app's dependency graph or CI; out of scope for this audit
 docs/              the six review documents, SBOM/audit snapshots, docs/PHASE_2_REPORT.md,
-                   docs/PHASE_3_REPORT.md, docs/PHASE_4_REPORT.md, docs/AI_ARCHITECTURE.md,
-                   docs/LLM_PROVIDERS.md, docs/AI_EVALUATION.md, docs/PROMPT_MANAGEMENT.md,
+                   docs/PHASE_3_REPORT.md, docs/PHASE_4_REPORT.md, docs/PHASE_5_REPORT.md,
+                   docs/AI_ARCHITECTURE.md, docs/LLM_PROVIDERS.md, docs/AI_EVALUATION.md,
+                   docs/PROMPT_MANAGEMENT.md, docs/BROWSER_AUTOMATION_AUDIT.md,
+                   docs/BROWSER_ARCHITECTURE.md, docs/ATS_ADAPTERS.md, docs/FORM_MAPPING.md,
+                   docs/BROWSER_SAFETY.md, docs/BROWSER_EVALUATION.md,
                    docs/LOCAL_DEVELOPMENT.md, docs/DATABASE_MIGRATION.md
 docker-compose.yml, Dockerfile.worker   PostgreSQL, Redis and an opt-in worker container
 ```
@@ -119,7 +146,9 @@ Route handlers: `applications/*` (start/poll/reply to a browser-agent run, appro
 `jobs/import` (batch manual URL ingestion), `jobs/import/preview` (CSV preview, no network),
 `jobs/[id]`, `jobs/[id]/match` (Phase 4 deterministic match engine), `jobs/[id]/tailor`
 (Phase 4 evidence-grounded tailoring + validation), `jobs/[id]/screening` (Phase 4 screening-
-answer preview), `profile/*`, `resume/*`, `browser` (screenshot/status), `health` (liveness),
+answer preview), `jobs/[id]/inspect` (Phase 5 browser inspection — POST runs it,
+GET returns the current `ApplicationPlan`; inspection-only, never fills or submits a
+live form), `profile/*`, `resume/*`, `browser` (screenshot/status), `health` (liveness),
 `ready` (readiness, now includes AI provider health), `ai/health` (Phase 4 provider/model
 status), `ai/cost-summary` (Phase 4 cost reporting). There is no `autopilot` or `jobs/search`
 route — removed.
@@ -288,6 +317,54 @@ evaluation framework in `docs/AI_EVALUATION.md`; prompt versioning in
 - `npm audit --json` is unchanged from the Phase 3 finding above — Phase 4
   added zero new npm dependencies.
 
+## Phase 5 — intelligent browser automation engine (2026-12-24)
+
+A new `lib/browser/` module adds isolated per-application browser sessions, ATS
+platform detection, a typed form-inspection layer, field classification, intelligent
+answer mapping, a centralized browser action policy, an immutable/versioned
+`ApplicationPlan`, sanitized telemetry, worker/queue integration, a minimal dashboard
+panel and a synthetic ATS fixture + evaluation framework — see
+`docs/BROWSER_AUTOMATION_AUDIT.md`, `docs/BROWSER_ARCHITECTURE.md`,
+`docs/ATS_ADAPTERS.md`, `docs/FORM_MAPPING.md`, `docs/BROWSER_SAFETY.md`,
+`docs/BROWSER_EVALUATION.md` and `docs/PHASE_5_REPORT.md`.
+
+- **`lib/agent/{browser,snapshot,actions,runner,prompts}.ts` are completely
+  unchanged by Phase 5.** `lib/browser/` is new, additive code alongside them, not a
+  refactor of them. The live runner's approval gate, `LIVE_SUBMISSION_ENABLED` check
+  and `autoSubmit`-removal are exactly as Phase 2/3 left them.
+- **`runBrowserInspectionPipeline()` (`lib/browser/orchestrator.ts`) is
+  inspection-only against a real posting — it never calls `fillField`/
+  `clickElement`/`uploadFile`.** It only detects the ATS platform, discovers and
+  classifies the form's fields, maps proposed answers, and writes an immutable
+  `ApplicationPlan` version. Like `runAiPipeline()`, it only ever reaches
+  `READY_FOR_REVIEW`/`NEEDS_INPUT`, never `APPROVED`/`SUBMITTING`/`SUBMITTED`, using
+  only workflow edges that already existed before Phase 5.
+- **Fixture-mode form filling (`lib/browser/eval/fixtureFill.ts`) only ever runs
+  against `lib/browser/eval/fixtures.ts`'s local synthetic HTML** — exercised by the
+  evaluation suite and tests, never by the live pipeline above, and never against a
+  real employer site of any kind.
+- **A new, separate `ApplicationPlan` Prisma model, not a repurposing of
+  `Review`/`Approval`/`Attempt`.** Those three remain reserved for the still-open
+  "verified receipt" dispatch model (Phase 6) that will eventually wire into
+  `lib/agent/runner.ts`'s actual submit click — Phase 5 does not touch that wiring.
+- **A new, separate `browser_automation` BullMQ queue**, not `ai_pipeline` — a slow
+  or stuck browser session never blocks the text-only AI pipeline and vice versa.
+  The live "Inspect application" button calls `runBrowserInspectionPipeline`
+  synchronously (same pattern as Phase 4's match/tailor/screening routes); the queue
+  handler exists as tested, standalone infrastructure for a later phase, mirroring
+  `ai_pipeline`'s own current status.
+- **Field classification is deterministic (keyword/regex), never a model call.**
+  Demographic/consent categories require an explicit keyword match — never inferred
+  from weak signal — and are never auto-selected by the answer-mapping cascade
+  regardless of what value might be available.
+- **The evaluation framework's numbers describe synthetic fixtures, not real
+  platforms.** `docs/BROWSER_EVALUATION.md` documents a fixture-count shortfall (42 of
+  a suggested 70) and a classification-accuracy shortfall (93.0% vs. a suggested 95%)
+  honestly, not adjusted to hit either target. Never cite these numbers as live
+  Greenhouse/Lever/Ashby/Workday/SmartRecruiters compatibility.
+- `npm audit --json` is unchanged from the Phase 3/4 finding above — Phase 5 added
+  zero new npm dependencies.
+
 ## Dependency / security status (Phase 2, 2026-12-23)
 
 - Node `v24.17.0`, npm `12.0.1` — satisfies the `engines.node >=20.9.0` constraint.
@@ -362,9 +439,12 @@ npx tsx lib/queue/worker.ts                   # run the worker directly (no Dock
 npx tsx scripts/migrate-json-to-postgres.ts --dry-run   # preview a JSON→Postgres migration
 ```
 
-All of lint/typecheck/build/test pass clean on this checkout as of Phase 4 (92/92
-tests: 54 Phase 1–3 + 38 new AI-engine tests), including the AI gateway, matching,
-retrieval, validation, screening, orchestrator and evaluation specs.
+All of lint/typecheck/build/test pass clean on this checkout as of Phase 5 (117/117
+tests: 54 Phase 1–3 + 38 Phase 4 AI-engine tests + 25 Phase 5 browser-automation
+tests), including the AI gateway, matching, retrieval, validation, screening,
+orchestrator and evaluation specs, plus the new ATS detection, form inspection,
+session isolation, field mapping, plan versioning, fixture-mode filling and browser
+evaluation specs.
 `npx playwright install chromium` is required once before `npm test` works locally.
 **Tests now require `docker compose up -d postgres redis` to already be running** —
 `tests/global-setup.ts` creates its own isolated `applypilot_test` database and
@@ -384,8 +464,11 @@ reachable Postgres and Redis (see `docs/LOCAL_DEVELOPMENT.md`). As of Phase 4,
 `ollama`/`mock` each AI task uses (default `openai`); `ANTHROPIC_API_KEY`/
 `OLLAMA_BASE_URL` are only needed if a task is configured to use that provider;
 `AI_PRICING_JSON`/`AI_DAILY_BUDGET_USD`/`AI_MAX_COST_PER_APPLICATION_USD` are all
-optional — see `.env.example` and `docs/LLM_PROVIDERS.md` for the full list. Never
-commit `.env.local`; never print its contents in logs, commit messages, or chat.
+optional — see `.env.example` and `docs/LLM_PROVIDERS.md` for the full list. As of
+Phase 5, `BROWSER_SESSION_TIMEOUT_MS`/`BROWSER_MAX_CONCURRENT_SESSIONS` are optional
+bounds on the new isolated inspection sessions (`lib/browser/sessions/manager.ts`),
+distinct from `AGENT_MAX_STEPS` above. Never commit `.env.local`; never print its
+contents in logs, commit messages, or chat.
 
 ## Working rules for Claude in this repo
 
@@ -406,10 +489,20 @@ commit `.env.local`; never print its contents in logs, commit messages, or chat.
   for that specific action, every time.
 - Do not flip `LIVE_SUBMISSION_ENABLED` to `true`, make it default `true`, or remove
   the check in `runner.ts`, until the verified-receipt dispatch model
-  (`docs/DATABASE_DESIGN.md`'s transition rules 4–6, Phase 5/6) exists.
+  (`docs/DATABASE_DESIGN.md`'s transition rules 4–6, Phase 6) exists.
 - Do not add automatic retry, backoff or a queue for the submission step itself —
-  that machinery exists only for the 4 background queues (ingestion, extraction,
-  resume parsing, document preparation), never for a submit click.
+  that machinery exists only for the 6 background queues (ingestion, extraction,
+  resume parsing, document preparation, the Phase 4 AI pipeline, the Phase 5 browser
+  automation pipeline), never for a submit click.
+- `lib/browser/orchestrator.ts`'s `runBrowserInspectionPipeline` is inspection-only
+  against a real posting by construction — never add a call to `fillField`/
+  `clickElement`/`uploadFile` from it or from any new code path that touches a real
+  job's `applyUrl`. Fixture-mode filling (`lib/browser/eval/fixtureFill.ts`) must stay
+  reachable only from `lib/browser/eval/` and tests, never from the live pipeline. See
+  `docs/BROWSER_SAFETY.md`'s grep-verifiable checks before changing either.
+- Do not repurpose the `Review`/`Approval`/`Attempt` Prisma models for anything
+  Phase 5's `ApplicationPlan` needs — they're reserved for the still-open Phase 6
+  verified-receipt wiring into `runner.ts`. Add a new model instead, as Phase 5 did.
 - A script that imports `lib/db.ts` (directly or transitively) and also calls
   `loadEnvConfig` itself must load that import dynamically, after the
   `loadEnvConfig()` call — see `docs/LOCAL_DEVELOPMENT.md`'s troubleshooting note.

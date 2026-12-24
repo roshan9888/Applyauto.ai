@@ -110,3 +110,37 @@ is additive to Phase 3's runtime, not a change to it:
   schemas at every step, and renders a versioned draft (`Draft`/`Document`) —
   exactly the proposal's own description of that box's job, now implemented.
 
+## Implementation status (Phase 5, 2026-12-24)
+
+The "Isolated form inspector" box in the proposed runtime diagram above is now
+implemented: `lib/browser/` adds isolated per-application Playwright sessions
+(`lib/browser/sessions/manager.ts`), ATS platform detection, a typed
+`FormSnapshot` inspection layer, ~30-category field classification, answer
+mapping against verified facts/preferences, a centralized action-safety
+policy, and an immutable/versioned `ApplicationPlan`. Full detail in
+`docs/BROWSER_ARCHITECTURE.md`; the audit of what was reused vs. built new in
+`docs/BROWSER_AUTOMATION_AUDIT.md`. This is additive to Phases 3/4's runtime,
+not a change to it:
+
+- `runBrowserInspectionPipeline()` (`lib/browser/orchestrator.ts`) is the
+  "Isolated form inspector" box made concrete: it reads a posting's
+  `applyUrl`, inspects the live form without ever filling or submitting it,
+  and writes a versioned plan — exactly the proposal's own description of
+  that box's job ("may inspect the form without candidate data").
+- The "Restricted network gateway" and "Single-use dispatch worker" boxes,
+  and the API contracts table's `approve`/`cancel`/`reconcile` endpoints,
+  remain **Phase 6 scope, not yet built** — this is the one piece of the
+  original sketch Phase 5 deliberately did not touch. The existing Phase 2
+  approval-gated browser agent (`lib/agent/runner.ts`) is still the only path
+  to a real submit click, still behind `LIVE_SUBMISSION_ENABLED` (default
+  `false`), exactly as Phase 3 left it.
+- "A model may suggest text or field mappings and has no submission tool" is
+  unchanged and now also true of `lib/browser/mapping/`: field classification
+  is deterministic keyword/regex matching, never a model call, and answer
+  mapping only ever produces a *proposed* answer for human review — nothing
+  in `lib/browser/*` can act on a real form (`fillField`/`clickElement`/
+  `uploadFile` are never called from the live inspection pipeline).
+- A new, separate `ApplicationPlan` Prisma model carries the inspector's
+  output, not a repurposing of the `Review`/`Approval`/`Attempt` models the
+  diagram's still-unbuilt dispatch worker will eventually need.
+
